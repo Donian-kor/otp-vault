@@ -1,4 +1,4 @@
-import { storage, sessionStore, openManagePage, manifest, tabsApi, onSessionChange } from './platform/api.js';
+import { storage, sessionStore, openManagePage, manifest, tabsApi, onSessionChange, onVaultChange } from './platform/api.js';
 import { PENDING_KEY } from './core/screenqr.js';
 import { runDiagnostics, formatReport, summarize } from './core/diagnostics.js';
 import { LOGO } from './logo.js';
@@ -13,12 +13,15 @@ import { scanQr } from './qrscan.js';
 const mode = document.body.dataset.mode; // 'popup' | 'page'
 const root = document.getElementById('app');
 const MAX_FILE = 5 * 1024 * 1024;
-const DEFAULTS = { autoLockMin: 5, sortMode: 'name', keepUnlocked: 'off', backupRemind: '7d', lastBackupAt: null, dirtySince: null };
+const DEFAULTS = { autoLockMin: 5, sortMode: 'name', keepUnlocked: 'off', backupRemind: '7d', lastBackupAt: null, dirtySince: null, theme: 'light' };
 const REMIND_DAYS = { '3d': 3, '7d': 7, '30d': 30 };
-const KEEP_MS = { '1h': 3600e3, '8h': 8 * 3600e3 };
+const KEEP_MS = { '1h': 3600e3, '8h': 8 * 3600e3, '3d': 3 * 86400e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3 };
 let session = null;            // { key, kdf, accounts } — 잠금 해제 중에만 메모리에 존재
 let settings = { ...DEFAULTS }; // 비밀 아님: 평문으로 저장
 let tick = null, idle = null, onPaste = null, snoozed = false;
+let redrawList = null;           // 목록 화면이 떠 있을 때만 있음: 다른 창에서 바뀐 내용을 다시 그린다
+const ownNonces = new Set();     // 이 창이 직접 쓴 보관소의 nonce: 저장소 변경 알림이 내가 쓴 것인지 구별한다
+const markOwn = (env) => { ownNonces.add(env.cipher.nonce); if (ownNonces.size > 50) ownNonces.delete(ownNonces.values().next().value); };
 
 // ---------- 도우미 (사용자 데이터는 항상 textContent로만 표시) ----------
 function h(tag, attrs = {}, ...kids) {
@@ -32,16 +35,58 @@ function h(tag, attrs = {}, ...kids) {
   return e;
 }
 const msg = (text, kind = 'err') => h('div', { class: 'msg ' + kind }, text);
-const field = (label, input) => h('label', {}, label, input);
+
+// ---------- Material 아이콘 (인라인 SVG, 외부 파일·네트워크 없음) ----------
+const ICONS = {
+  add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+  settings: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
+  lock: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
+  star: 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  star_border: 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
+  content_copy: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
+  edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+  delete: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+  search: 'M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+  arrow_upward: 'M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z',
+  arrow_downward: 'M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z',
+  arrow_back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+  more_vert: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+  skip_next: 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z',
+  check_circle: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+  error: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z',
+  vpn_key: 'M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
+  swap_vert: 'M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z',
+  security: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z',
+  task_alt: 'M22 5.18L10.59 16.6l-4.24-4.24 1.41-1.41 2.83 2.83 10-10L22 5.18zM12 20c-4.41 0-8-3.59-8-8s3.59-8 8-8c1.57 0 3.04.46 4.28 1.25l1.45-1.45C16.1 2.67 14.13 2 12 2 6.48 2 2 6.48 2 12s4.48 10 10 10c1.73 0 3.36-.44 4.78-1.22l-1.5-1.5c-1 .46-2.11.72-3.28.72z',
+};
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function icon(name, cls = '') {
+  const s = document.createElementNS(SVG_NS, 'svg'), p = document.createElementNS(SVG_NS, 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', ('ic ' + cls).trim()); s.setAttribute('aria-hidden', 'true');
+  p.setAttribute('d', ICONS[name] || ''); s.append(p);
+  return s;
+}
+const ib = (name, label, onclick, cls = '') => h('button', { class: ('ib ' + cls).trim(), title: label, 'aria-label': label, onclick }, icon(name));
+// 남은 시간 원형 링 (계정 아이콘 둘레)
+function ring() {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 44 44'); svg.setAttribute('class', 'ringsvg'); svg.setAttribute('aria-hidden', 'true');
+  const mk = (cls) => { const c = document.createElementNS(SVG_NS, 'circle'); for (const [k, v] of Object.entries({ cx: 22, cy: 22, r: 20, pathLength: 100, class: cls })) c.setAttribute(k, v); svg.append(c); return c; };
+  mk('track'); const bar = mk('prog'); bar.style.strokeDashoffset = '0';
+  return { svg, bar };
+}
+const field = (label, input) => h('label', { class: 'tf' + (input.type === 'file' ? ' file' : '') }, h('span', {}, label), input);
 const show = (out, text, kind) => out.replaceChildren(msg(text, kind));
-const title = () => h('h1', { class: 'brand' }, h('img', { src: LOGO, alt: 'OTP Vault', width: '24', height: '24' }), 'OTP Vault');
+// 실행 중인 버전을 화면에 직접 보여 준다 (확장 관리 화면을 열지 않아도 업데이트가 됐는지 바로 알 수 있게)
+const version = () => { try { return manifest().version; } catch { return ''; } };
+const title = () => h('h1', { class: 'brand' }, h('img', { src: LOGO, alt: 'OTP Vault', width: '24', height: '24' }), 'OTP Vault', version() ? h('span', { class: 'ver' }, 'v' + version()) : null);
 // 화면 가운데에 결과를 알리는 창 (브라우저 대화상자가 아님). "확인"을 눌러야 닫힌다.
 let overlayEl = null;
 function notify(titleText, detail, ok = true) {
   if (overlayEl) overlayEl.remove();
-  const okBtn = h('button', { class: 'primary', onclick: () => overlayEl && overlayEl.remove() }, '확인');
+  const okBtn = h('button', { class: 'ghost', onclick: () => overlayEl && overlayEl.remove() }, '확인');
   overlayEl = h('div', { class: 'overlay', role: 'alertdialog', 'aria-modal': 'true' },
-    h('div', { class: 'modal ' + (ok ? 'ok' : 'err') }, h('h2', {}, (ok ? '✓ ' : '✗ ') + titleText), detail ? h('p', {}, detail) : null, okBtn));
+    h('div', { class: 'modal ' + (ok ? 'ok' : 'err') }, icon(ok ? 'check_circle' : 'error', 'mi'), h('h2', {}, titleText), detail ? h('p', {}, detail) : null, h('div', { class: 'btns' }, okBtn)));
   overlayEl.addEventListener('keydown', (e) => e.key === 'Escape' && overlayEl && overlayEl.remove());
   document.body.append(overlayEl); okBtn.focus();
 }
@@ -52,14 +97,15 @@ function report(box, ok, titleText, detail = '') {
   notify(titleText, detail, ok);
 }
 // 예/아니오를 묻는 창 (브라우저 대화상자가 아님). Esc는 취소.
-function confirmBox(titleText, detail, yesLabel, onYes) {
+function confirmBox(titleText, detail, yesLabel, onYes, onNo) {
   if (overlayEl) overlayEl.remove();
   const close = () => overlayEl && overlayEl.remove();
-  const yes = h('button', { class: 'primary', onclick: async () => { close(); await onYes(); } }, yesLabel);
+  const cancel = () => { close(); if (onNo) onNo(); };
+  const yes = h('button', { class: 'ghost', onclick: async () => { close(); await onYes(); } }, yesLabel);
   overlayEl = h('div', { class: 'overlay', role: 'alertdialog', 'aria-modal': 'true' },
     h('div', { class: 'modal ok' }, h('h2', {}, titleText), detail ? h('p', {}, detail) : null,
-      h('div', { class: 'btns' }, yes, h('button', { onclick: close }, '취소'))));
-  overlayEl.addEventListener('keydown', (e) => e.key === 'Escape' && close());
+      h('div', { class: 'btns' }, h('button', { class: 'ghost', onclick: cancel }, '취소'), yes)));
+  overlayEl.addEventListener('keydown', (e) => e.key === 'Escape' && cancel());
   document.body.append(overlayEl); yes.focus();
 }
 
@@ -88,7 +134,7 @@ async function handlePendingQr() {
 
 // ---------- 화면에서 드래그해서 QR 가져오기 (팝업) ----------
 function screenQrSection() {
-  if (mode !== 'popup') return h('div', {}, h('h2', {}, '방법 1. 화면에서 드래그'), h('p', { class: 'hint' }, '웹페이지에 보이는 QR을 마우스로 드래그해 가져오는 기능은 툴바의 팝업에서 쓸 수 있습니다.'));
+  if (mode !== 'popup') return card('방법 1. 화면에서 드래그', h('p', { class: 'hint' }, '웹페이지에 보이는 QR을 마우스로 드래그해 가져오는 기능은 툴바의 팝업에서 쓸 수 있습니다.'));
   const out = h('div');
   const btn = h('button', { class: 'primary', onclick: async () => {
     try {
@@ -99,10 +145,12 @@ function screenQrSection() {
       globalThis.close?.();                                 // 팝업을 닫아야 웹페이지에서 드래그할 수 있다
     } catch { show(out, '이 화면에서는 사용할 수 없습니다. 브라우저 내부 페이지(chrome://, edge://, about:)와 확장·스토어 페이지, 일부 보호된 페이지에서는 막혀 있습니다. 일반 웹페이지를 연 뒤 다시 눌러 주세요.'); }
   } }, '화면에서 QR 영역 드래그하기');
-  return h('div', {}, h('h2', {}, '방법 1. 화면에서 드래그 (추천)'),
-    h('p', { class: 'hint' }, 'QR이 보이는 웹페이지를 연 상태에서 누르세요. 팝업이 닫히면 화면에서 QR 부분을 마우스로 드래그해 지정합니다. 읽은 뒤에는 새 탭에서 계정 추가를 확인합니다.'), btn, out, h('hr'));
+  return h('div', {},
+    h('p', { class: 'hint' }, 'QR이 보이는 웹페이지를 연 상태에서 누르세요. 팝업이 닫히면 QR 부분을 마우스로 드래그해 지정하고, 읽은 뒤에는 새 탭에서 추가를 확인합니다. 캡처한 화면은 이 PC 안에서 QR을 읽는 데만 쓰이고 저장·전송되지 않습니다.'), btn, out);
 }
 function clear() {
+  redrawList = null;
+  closeMenu();
   clearInterval(tick);
   if (onPaste) { document.removeEventListener('paste', onPaste); onPaste = null; }
   root.replaceChildren();
@@ -119,9 +167,9 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function avatar(a) {
-  const name = (a.issuer || a.label || '?').trim(), el = h('div', { class: 'avatar' }, name.slice(0, 1).toUpperCase());
+  const name = (a.issuer || a.label || '?').trim(), el = h('div', { class: 'avatar' }, ([...name][0] || '?').toUpperCase());
   let hue = 0; for (const ch of name) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
-  el.style.background = `hsl(${hue} 42% 36%)`;
+  el.style.setProperty('--h', hue); // 색은 CSS가 라이트·다크에 맞게 정한다
   return el;
 }
 
@@ -131,16 +179,41 @@ async function loadSettings() {
   settings = { ...DEFAULTS, ...(s && typeof s === 'object' ? s : {}) };
   if (![1, 5, 15, 30].includes(settings.autoLockMin)) settings.autoLockMin = DEFAULTS.autoLockMin;
   if (!['name', 'custom'].includes(settings.sortMode)) settings.sortMode = DEFAULTS.sortMode;
-  if (!['off', 'browser', '1h', '8h'].includes(settings.keepUnlocked)) settings.keepUnlocked = DEFAULTS.keepUnlocked;
+  if (!['off', 'browser', '1h', '8h', '3d', '7d', '30d'].includes(settings.keepUnlocked)) settings.keepUnlocked = DEFAULTS.keepUnlocked;
   if (!['off', '3d', '7d', '30d'].includes(settings.backupRemind)) settings.backupRemind = DEFAULTS.backupRemind;
   for (const k of ['lastBackupAt', 'dirtySince']) if (!Number.isFinite(settings[k])) settings[k] = null;
+  if (!['light', 'dark', 'auto'].includes(settings.theme)) settings.theme = DEFAULTS.theme;
+  applyTheme();
 }
 const saveSettings = () => storage.set('settings', settings);
-async function save() {
+// 화면 테마: light(기본) / dark / auto(브라우저·OS 설정을 따름). CSS가 <html data-theme>를 보고 색을 바꾼다.
+function applyTheme() { if (document.documentElement) document.documentElement.dataset.theme = settings.theme; }
+// 저장은 항상 한 번에 하나씩, 호출한 순서대로 한다 (빠르게 연달아 눌러도 예전 내용이 나중에 덮어쓰지 않도록)
+let saveChain = Promise.resolve();
+function save() { return (saveChain = saveChain.then(writeVault, writeVault)); }
+async function writeVault() {
+  if (!session) return;
   const env = await seal(session.key, { format: 'otp-vault', kdf: session.kdf }, { accounts: session.accounts });
-  await storage.set('vault', env);
+  markOwn(env); await storage.set('vault', env);
   if (!settings.dirtySince) { settings.dirtySince = Date.now(); await saveSettings(); } // 마지막 백업 이후 처음 바뀐 시각
 }
+// 다른 창(팝업·관리 페이지·다른 탭)에서 보관소가 바뀌면 이 창의 메모리 내용도 맞춘다. 안 그러면 오래된 내용으로 덮어써서 계정이 사라진다.
+let syncChain = Promise.resolve();
+onVaultChange((ch) => {
+  syncChain = syncChain.then(async () => {
+    if (!session) return;
+    const env = ch.newValue;
+    if (!env) return lock();                                  // 다른 창에서 보관소를 삭제함
+    if (env.cipher && ownNonces.has(env.cipher.nonce)) return; // 내가 쓴 것
+    try {
+      const { payload } = await openWithKey(env, session.key);
+      const byId = new Map(session.accounts.map((a) => [a.id, a]));
+      session.accounts = payload.accounts.map((n) => { const old = byId.get(n.id); return old ? Object.assign(old, n) : n; }); // 열려 있는 수정 화면이 잡고 있는 객체는 그대로 유지
+      session.kdf = env.kdf;
+      if (redrawList) redrawList();
+    } catch { lock(); }                                        // 비밀번호가 바뀐 경우 등: 다시 잠금 해제
+  }).catch(() => {});
+});
 async function markBackedUp() { settings.lastBackupAt = Date.now(); settings.dirtySince = null; await saveSettings(); }
 function backupNag() {
   if (!session.accounts.length || settings.backupRemind === 'off') return null;
@@ -148,24 +221,31 @@ function backupNag() {
   const days = Math.floor((Date.now() - (settings.dirtySince ?? Date.now())) / 86400e3);
   return settings.dirtySince && days >= REMIND_DAYS[settings.backupRemind] ? `마지막 백업 이후 ${days}일 동안 바뀐 내용이 백업되지 않았습니다.` : null;
 }
-function armIdle() { clearTimeout(idle); if (session) idle = setTimeout(lock, settings.autoLockMin * 60 * 1000); }
+function armIdle() { clearTimeout(idle); if (session && !keepOnDisk()) idle = setTimeout(lock, settings.autoLockMin * 60 * 1000); }
 ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => session && armIdle()));
-function lock() { session = null; clearTimeout(idle); forget().finally(start); }
+function lock() { session = null; clearTimeout(idle); if (overlayEl) { overlayEl.remove(); overlayEl = null; } forget().finally(start); }
 
-// ---------- "잠금 해제 유지": 키를 디스크가 아닌 브라우저 메모리(storage.session)에만 둔다 ----------
-const wantsRemember = () => settings.keepUnlocked !== 'off' && sessionStore.available;
-const forget = () => sessionStore.remove('unlock');
+// ---------- "잠금 해제 유지" ----------
+// '브라우저를 끌 때까지': 키를 디스크가 아닌 브라우저 메모리(storage.session)에만 둔다 (브라우저를 끄면 사라짐).
+// 1시간~30일: 브라우저를 껐다 켜도 정한 기간 동안 유지되도록 키를 이 PC의 브라우저 저장소(storage.local, 디스크)에 둔다.
+//   → 이 기간에는 PC나 브라우저 프로필 파일을 가져간 사람이 마스터 비밀번호 없이 열 수 있다. 설정에서 선택할 때 확인을 받는다.
+//   → 잠금 버튼·기간 만료·보관소 삭제·비밀번호 변경 때 지운다. 기간이 끝난 키는 브라우저가 켜질 때 background.js도 지운다.
+const KEEP_DISK = new Set(['1h', '8h', '3d', '7d', '30d']);
+const keepOnDisk = () => KEEP_DISK.has(settings.keepUnlocked);
+const keepStore = () => (keepOnDisk() ? storage : sessionStore);
+const wantsRemember = () => settings.keepUnlocked !== 'off' && (keepOnDisk() || sessionStore.available);
+const forget = () => Promise.all([sessionStore.remove('unlock'), storage.remove('unlock')]);
 async function remember() {
   if (!wantsRemember() || !session) return;
   try {
     const ms = KEEP_MS[settings.keepUnlocked];
-    await sessionStore.set('unlock', { jwk: await exportKey(session.key), salt: session.kdf.salt, expiresAt: ms ? Date.now() + ms : null });
+    await keepStore().set('unlock', { jwk: await exportKey(session.key), salt: session.kdf.salt, expiresAt: ms ? Date.now() + ms : null });
   } catch { /* 키를 내보낼 수 없으면(설정을 막 바꾼 경우) 다음 잠금 해제부터 적용 */ }
 }
 async function tryRemembered(env) {
-  const c = await sessionStore.get('unlock');
-  if (!c) return null;
-  const stale = !wantsRemember() || (c.expiresAt && Date.now() > c.expiresAt) || c.salt !== env.kdf.salt;
+  const c = wantsRemember() ? await keepStore().get('unlock') : null;
+  if (!c) { if (!wantsRemember()) await forget(); return null; }
+  const stale = (c.expiresAt && Date.now() > c.expiresAt) || c.salt !== env.kdf.salt;
   if (!stale) {
     try { const key = await importKey(c.jwk); const { payload } = await openWithKey(env, key); return { key, kdf: env.kdf, accounts: payload.accounts }; }
     catch { /* 아래에서 지우고 비밀번호를 묻는다 */ }
@@ -193,6 +273,31 @@ function sorted() {
   return [...base.filter((a) => a.favorite), ...base.filter((a) => !a.favorite)];
 }
 
+// ---------- 화면 틀: 관리 페이지는 왼쪽 메뉴 + 카드, 팝업은 좁은 한 줄 구성 ----------
+const card = (titleText, ...kids) => (mode === 'page'
+  ? h('section', { class: 'card' }, titleText ? h('h2', {}, titleText) : null, ...kids)
+  : h('div', { class: 'sect' }, titleText ? h('h2', {}, titleText) : null, ...kids));
+const wide = (labelEl) => { labelEl.classList.add('wide'); return labelEl; }; // 폼 격자에서 한 줄을 다 쓰는 칸
+// 머리말: 팝업은 로고 제목 + 버튼 줄, 관리 페이지는 큰 제목 + 설명 + 오른쪽 버튼
+function head(titleText, subtitle, actions = [], brand = false) {
+  if (mode === 'popup') return h('div', { class: 'top' }, brand ? title() : h('h1', {}, titleText), ...actions);
+  return h('div', { class: 'pagehead' },
+    h('div', { class: 'ph-title' }, h('h1', {}, titleText), subtitle ? h('p', { class: 'sub' }, subtitle) : null),
+    h('div', { class: 'ph-actions' }, ...actions));
+}
+const NAV = [['list', '계정', 'vpn_key', () => viewList()], ['add', '계정 추가', 'add', () => viewAdd()], ['general', '설정', 'settings', () => viewSettings('general')],
+  ['backup', '백업·복원', 'swap_vert', () => viewSettings('backup')], ['security', '보안', 'security', () => viewSettings('security')], ['diag', '자가 진단', 'task_alt', () => viewSettings('diag')]];
+function frame(active, ...children) {
+  const body = children.flat().filter(Boolean);
+  if (mode !== 'page') return root.append(...body);
+  const side = h('aside', { class: 'side' },
+    h('div', { class: 'side-brand', title: 'OTP Vault' }, h('img', { src: LOGO, alt: 'OTP Vault', width: '40', height: '40' }), version() ? h('span', { class: 'ver' }, 'v' + version()) : null),
+    h('nav', {}, NAV.map(([key, label, ic, go]) => h('button', { class: 'nav' + (key === active ? ' on' : ''), title: label, 'aria-current': key === active ? 'page' : 'false', onclick: go }, h('span', { class: 'pill' }, icon(ic)), label))),
+    h('div', { class: 'side-foot' }, h('span', {}, `계정 ${session ? session.accounts.length : 0}개`), ib('lock', '잠금', lock)));
+  root.append(h('div', { class: 'shell' }, side, h('main', { class: 'main' }, ...body)));
+}
+const authBrand = () => h('div', { class: 'auth-brand' }, h('img', { src: LOGO, alt: 'OTP Vault', width: '56', height: '56' }), h('h1', {}, 'OTP Vault'), version() ? h('span', { class: 'ver' }, 'v' + version()) : null);
+
 // ---------- 시작 / 생성 / 잠금 해제 ----------
 async function start() {
   await loadSettings();
@@ -218,7 +323,7 @@ function restoreBox() {
       notify('복원을 완료했습니다', `계정 ${session.accounts.length}개를 복원했습니다.${r.skipped ? ` (${r.skipped}개는 올바르지 않아 건너뜀)` : ''} 백업 비밀번호가 이 보관소의 마스터 비밀번호가 되었습니다.`);
     } catch (e) { session = null; report(rOut, false, '백업을 복원하지 못했습니다', e.message + ' (보관소는 만들어지지 않았습니다)'); btn.disabled = false; }
   } }, '백업으로 복원');
-  return h('div', {}, h('hr'), h('h2', {}, '백업 파일로 복원'), field('백업 파일', file), field('백업 비밀번호', pw), btn, rOut);
+  return h('section', { class: 'card' }, h('h2', {}, '백업 파일로 복원'), h('p', { class: 'hint' }, '이전에 내보낸 백업 파일과 그 비밀번호로 계정을 되돌립니다. 이 비밀번호가 새 보관소의 마스터 비밀번호가 됩니다.'), field('백업 파일', file), field('백업 비밀번호', pw), btn, rOut);
 }
 
 function viewCreate() {
@@ -233,16 +338,20 @@ function viewCreate() {
     try {
       show(out, '암호 키를 계산하는 중입니다... (1~2초)', 'ok');
       const { env, key } = await createVault(pw.value, { accounts: [] }, 'otp-vault', wantsRemember());
-      await storage.set('vault', env);
+      markOwn(env); await storage.set('vault', env);
       session = { key, kdf: env.kdf, accounts: [] };
       await remember(); armIdle(); viewList();
     } catch (e) { show(out, e.message); btn.disabled = false; }
   } }, '보관소 만들기');
-  root.append(title(),
-    h('div', { class: 'warn' }, '마스터 비밀번호를 잊으면 개발자도 복구할 수 없습니다. 반드시 안전한 곳에 따로 적어 두세요. 모든 데이터는 이 브라우저 안에만 암호화되어 저장되며 서버로 전송되지 않습니다.'),
-    field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out,
-    mode === 'page' ? restoreBox()
-      : h('p', { class: 'hint' }, '백업 파일로 복원하려면 ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openManagePage(); } }, '관리 페이지'), '를 여세요.'));
+  pw2.addEventListener('keydown', (e) => e.key === 'Enter' && !btn.disabled && btn.click());
+  const warn = h('div', { class: 'warn' }, '마스터 비밀번호를 잊으면 개발자도 복구할 수 없습니다. 반드시 안전한 곳에 따로 적어 두세요. 모든 데이터는 이 브라우저 안에만 암호화되어 저장되며 서버로 전송되지 않습니다.');
+  if (mode === 'page') {
+    root.append(h('div', { class: 'auth' }, authBrand(), h('div', { class: 'auth-grid' },
+      h('section', { class: 'card' }, h('h2', {}, '새 보관소 만들기'), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out), restoreBox())));
+    return;
+  }
+  root.append(h('div', { class: 'top' }, title()), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out,
+    h('p', { class: 'hint' }, '백업 파일로 복원하려면 ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openManagePage(); } }, '관리 페이지'), '를 여세요.'));
 }
 
 function viewUnlock(env) {
@@ -250,6 +359,7 @@ function viewUnlock(env) {
   const pw = h('input', { type: 'password', autocomplete: 'current-password' });
   const out = h('div');
   const go = async () => {
+    if (btn.disabled) return; // 계산 중에 Enter를 또 눌러도 한 번만 실행
     btn.disabled = true;
     try {
       show(out, '암호 키를 계산하는 중입니다... (1~2초)', 'ok');
@@ -258,7 +368,7 @@ function viewUnlock(env) {
       if (kdf.name !== KDF_ARGON2) { // 이전 버전 보관소: 같은 비밀번호로 Argon2id 방식으로 자동 업그레이드
         show(out, '보안 방식을 Argon2id로 업그레이드하는 중입니다... (한 번만)', 'ok');
         const up = await createVault(pw.value, { accounts: payload.accounts }, 'otp-vault', wantsRemember());
-        await storage.set('vault', up.env); key = up.key; kdf = up.env.kdf;
+        markOwn(up.env); await storage.set('vault', up.env); key = up.key; kdf = up.env.kdf;
       }
       session = { key, kdf, accounts: payload.accounts };
       await remember(); armIdle(); viewList();
@@ -271,18 +381,46 @@ function viewUnlock(env) {
     if (sure.value.trim() !== '삭제') return show(out, '확인을 위해 "삭제"라고 입력해 주세요.');
     await storage.remove('vault'); await forget(); viewCreate();
   } }, '보관소 영구 삭제');
-  root.append(title(), field('마스터 비밀번호', pw), btn, out,
-    h('details', {}, h('summary', {}, '비밀번호를 잊었나요?'),
-      h('p', { class: 'hint' }, '비밀번호를 복구할 방법은 없습니다. 이 보관소를 삭제하면 이 브라우저에 저장된 OTP가 모두 사라집니다. 백업 파일과 그 비밀번호가 있다면 삭제 후 관리 페이지에서 복원할 수 있습니다.'),
-      field('계속하려면 "삭제"를 입력', sure), del));
+  const forgot = h('details', {}, h('summary', {}, '비밀번호를 잊었나요?'),
+    h('p', { class: 'hint' }, '비밀번호를 복구할 방법은 없습니다. 이 보관소를 삭제하면 이 브라우저에 저장된 OTP가 모두 사라집니다. 백업 파일과 그 비밀번호가 있다면 삭제 후 관리 페이지에서 복원할 수 있습니다.'),
+    field('계속하려면 "삭제"를 입력', sure), del);
+  if (mode === 'page') root.append(h('div', { class: 'auth narrow' }, authBrand(), h('section', { class: 'card' }, h('h2', {}, '잠금 해제'), field('마스터 비밀번호', pw), btn, out, forgot)));
+  else root.append(h('div', { class: 'top' }, title()), field('마스터 비밀번호', pw), btn, out, forgot);
   pw.focus();
 }
 
 // ---------- 목록 ----------
+// 작업(복사·수정·삭제 등)을 버튼으로 만든다. fn은 true를 돌려주면 "아직 확인 중"이라는 뜻(메뉴를 닫지 않음).
+function actBtn(act, cls = '', after) {
+  const lbl = h('span', {}, act.label);
+  const setLabel = (t) => { act.label = t; lbl.textContent = t; };
+  return h('button', { class: (cls + (act.danger ? ' danger' : '')).trim(), title: act.title || act.label, onclick: async (e) => {
+    e.stopPropagation();
+    const keep = await act.fn(setLabel);
+    if (after) after(keep);
+  } }, icon(act.icon), lbl);
+}
+// 팝업의 "더보기" 메뉴 (화면 끝에 닿으면 위쪽으로 열린다)
+let menuEl = null;
+const closeMenu = () => { if (menuEl) { menuEl.remove(); menuEl = null; } };
+document.addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest?.('.ib.more')) closeMenu(); }, true);
+document.addEventListener('keydown', (e) => e.key === 'Escape' && closeMenu());
+function openMenu(anchor, acts) {
+  if (menuEl && menuEl.anchor === anchor) return closeMenu();
+  closeMenu();
+  const el = h('div', { class: 'menu', role: 'menu' }, acts.map((act) => actBtn(act, '', (keep) => { if (!keep) closeMenu(); })));
+  el.anchor = anchor; el.style.visibility = 'hidden';
+  document.body.append(el); menuEl = el;
+  const r = anchor.getBoundingClientRect(), mh = el.offsetHeight, mw = el.offsetWidth;
+  let top = r.bottom + 2; if (top + mh > innerHeight - 8) top = Math.max(8, r.top - mh - 2);
+  el.style.top = top + 'px'; el.style.left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + 'px'; el.style.visibility = '';
+}
+
 function viewList() {
   clear(); armIdle();
-  const search = h('input', { type: 'search', placeholder: '검색' });
-  const list = h('div'), toast = h('div', { class: 'toast' });
+  const search = h('input', { type: 'search', placeholder: '계정 검색', 'aria-label': '계정 검색' });
+  const searchBar = h('div', { class: 'searchbar' }, icon('search'), search);
+  const list = h('div', { class: 'list' }), toast = h('div', { class: 'toast', role: 'status' }), subEl = h('span');
   let rows = [], toastTimer;
   const cache = new Map(); // 계정 id -> { counter, raw }: 다시 그릴 때 코드가 비어 보이지 않게 한다
   const flash = (t) => { toast.textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => (toast.textContent = ''), 1800); };
@@ -297,13 +435,12 @@ function viewList() {
     session.accounts = order; await save(); draw();
   };
   // 브라우저 대화상자(confirm)는 팝업에서 동작이 브라우저마다 달라서, 화면 안에서 두 번 눌러 확인한다.
-  const deleteButton = (a) => {
+  const deleteAction = (a) => {
     let armed = false, timer;
-    const b = h('button', { class: 'ghost danger', title: '두 번 눌러 삭제', onclick: async () => {
-      if (!armed) { armed = true; b.textContent = '정말 삭제?'; flash('한 번 더 누르면 삭제됩니다. 서비스에서 OTP를 다시 설정하기 전에는 복구할 수 없습니다.'); timer = setTimeout(() => { armed = false; b.textContent = '삭제'; }, 4000); return; }
+    return { icon: 'delete', label: '삭제', danger: true, title: '두 번 눌러 삭제', fn: async (setLabel) => {
+      if (!armed) { armed = true; setLabel('정말 삭제?'); flash('한 번 더 누르면 삭제됩니다. 서비스에서 OTP를 다시 설정하기 전에는 복구할 수 없습니다.'); timer = setTimeout(() => { armed = false; setLabel('삭제'); }, 4000); return true; }
       clearTimeout(timer); session.accounts = session.accounts.filter((x) => x.id !== a.id); await save(); draw();
-    } }, '삭제');
-    return b;
+    } };
   };
   const update = async () => {
     const now = Math.floor(Date.now() / 1000);
@@ -326,45 +463,66 @@ function viewList() {
       }
       const left = a.period - (now % a.period);
       r.sec.textContent = left + '초';
-      r.bar.style.width = (left / a.period * 100) + '%';
+      r.bar.style.strokeDashoffset = String(100 - left / a.period * 100);
+      r.el.classList.toggle('low', left <= 5); // 마지막 5초는 빨갛게
     }
   };
   function draw() {
+    closeMenu();
     list.replaceChildren(); rows = [];
+    subEl.textContent = `총 ${session.accounts.length}개 · ${settings.sortMode === 'name' ? '이름순' : '사용자 지정'} · 즐겨찾기(★)가 위에 표시됩니다`;
     const q = search.value.trim().toLowerCase();
     const items = sorted().filter((a) => !q || (a.issuer + ' ' + a.label).toLowerCase().includes(q));
-    if (!items.length) list.append(h('p', { class: 'hint' }, session.accounts.length ? '검색 결과가 없습니다.' : '등록된 계정이 없습니다. "+ 추가"를 눌러 등록하세요.'));
+    if (!items.length) list.append(h('div', { class: 'empty' }, icon(session.accounts.length ? 'search' : 'vpn_key'),
+      h('p', { class: 'hint' }, session.accounts.length ? '검색 결과가 없습니다.' : (mode === 'page' ? '등록된 계정이 없습니다. "계정 추가"를 눌러 등록하세요.' : '등록된 계정이 없습니다. 위의 + 버튼으로 등록하세요.'))));
     const canMove = mode === 'page' && settings.sortMode === 'custom' && !q;
     for (const a of items) {
-      const code = h('div', { class: 'code', title: '클릭하면 복사', onclick: () => copyCode(code) }, '------');
-      const sec = h('span'), bar = h('i');
-      const star = h('button', { class: 'ghost star' + (a.favorite ? ' on' : ''), title: '즐겨찾기', 'aria-pressed': String(!!a.favorite),
-        onclick: async () => { a.favorite = !a.favorite; await save(); draw(); } }, a.favorite ? '★' : '☆');
       const isH = a.type === 'hotp';
-      const btns = [h('button', { class: 'ghost', onclick: () => copyCode(code) }, '복사'),
-        h('button', { class: 'ghost', onclick: () => viewEdit(a) }, '수정'),
-        deleteButton(a)];
-      if (isH) btns.unshift(h('button', { class: 'ghost', title: '서비스에서 인증에 성공한 뒤 눌러 다음 번호로 넘깁니다', onclick: async () => { a.counter += 1; await save(); draw(); flash('다음 번호로 넘겼습니다'); } }, '다음 번호'));
-      if (canMove) btns.push(h('button', { class: 'ghost', title: '위로', onclick: () => move(a, -1) }, '↑'), h('button', { class: 'ghost', title: '아래로', onclick: () => move(a, 1) }, '↓'));
-      list.append(h('div', { class: 'row' },
-        h('div', { class: 'head' }, avatar(a), h('div', { class: 'name' }, h('b', {}, a.issuer || '(서비스 이름 없음)'), h('span', {}, a.label)), star),
-        code, h('div', { class: 'meta' }, isH ? [sec] : [h('div', { class: 'bar' }, bar), sec]), h('div', { class: 'btns' }, btns)));
+      const code = h('div', { class: 'code', ...(mode === 'page' ? { title: '클릭하면 복사', onclick: () => copyCode(code) } : {}) }, '------');
+      const sec = h('span', { class: 'sec' });
+      const { svg, bar } = isH ? { svg: null, bar: null } : ring();
+      const lead = h('div', { class: 'lead' }, svg, avatar(a));
+      const nameEl = h('div', { class: 'name', title: (a.issuer ? a.issuer + ' · ' : '') + a.label },
+        h('b', {}, h('span', { class: 't' }, a.issuer || '(서비스 이름 없음)'), mode === 'popup' && a.favorite ? icon('star') : null), h('span', {}, a.label));
+      const toggleFav = async () => { a.favorite = !a.favorite; await save(); draw(); };
+      const nextAct = { icon: 'skip_next', label: '다음 번호', title: '서비스에서 인증에 성공한 뒤 눌러 다음 번호로 넘깁니다', fn: async () => { a.counter += 1; await save(); draw(); flash('다음 번호로 넘겼습니다'); } };
+      const editAct = { icon: 'edit', label: '수정', fn: () => viewEdit(a) };
+      let row;
+      if (mode === 'page') {
+        const star = h('button', { class: 'ib star' + (a.favorite ? ' on' : ''), title: '즐겨찾기', 'aria-label': '즐겨찾기', 'aria-pressed': String(!!a.favorite), onclick: toggleFav }, icon(a.favorite ? 'star' : 'star_border'));
+        const btns = [...(isH ? [nextAct] : []), { icon: 'content_copy', label: '복사', fn: () => copyCode(code) }, editAct, deleteAction(a)].map((x) => actBtn(x, 'ghost'));
+        if (canMove) btns.push(ib('arrow_upward', '위로', () => move(a, -1), 'sm'), ib('arrow_downward', '아래로', () => move(a, 1), 'sm'));
+        row = h('div', { class: 'row' + (isH ? ' hotp' : '') }, h('div', { class: 'head' }, lead, nameEl, star), h('div', { class: 'cw' }, code, sec), h('div', { class: 'btns' }, btns));
+      } else {
+        const favAct = { icon: a.favorite ? 'star' : 'star_border', label: a.favorite ? '즐겨찾기 해제' : '즐겨찾기', fn: toggleFav };
+        const menuActs = [...(isH ? [nextAct] : []), favAct, editAct, deleteAction(a)];
+        const more = ib('more_vert', '더보기', (e) => { e.stopPropagation(); openMenu(more, menuActs); }, 'more');
+        row = h('div', { class: 'row' + (isH ? ' hotp' : ''), tabindex: '0', title: '클릭하면 복사', onclick: () => copyCode(code),
+          onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); copyCode(code); } } },
+        lead, nameEl, h('div', { class: 'cw' }, code, sec), more);
+      }
+      list.append(row);
       const hit = cache.get(a.id);
       if (hit) { code.dataset.raw = hit.raw; code.textContent = formatCode(hit.raw); }
-      rows.push({ a, code, sec, bar, counter: hit ? hit.counter : -1 });
+      rows.push({ a, el: row, code, sec, bar, counter: hit ? hit.counter : -1 });
     }
     update();
   }
   search.addEventListener('input', draw);
+  redrawList = draw;
   const nag = !snoozed && backupNag();
-  root.append(h('div', { class: 'top' }, title(),
-    h('button', { onclick: viewAdd }, '+ 추가'),
-    mode === 'popup' ? h('button', { onclick: openManagePage }, '관리') : h('button', { onclick: viewSettings }, '설정·백업'),
-    h('button', { onclick: lock }, '잠금')),
-  ...(nag ? [h('div', { class: 'warn' }, nag + ' 백업 없이 확장프로그램을 지우거나 PC를 초기화하면 모든 OTP를 잃습니다. ',
-    h('button', { class: 'ghost', onclick: mode === 'popup' ? openManagePage : viewSettings }, '백업하기'),
-    h('button', { class: 'ghost', onclick: () => { snoozed = true; viewList(); } }, '나중에'))] : []),
-  search, list, toast);
+  const nagEl = nag ? h('div', { class: 'warn' }, nag + (mode === 'page' ? ' 백업 없이 확장프로그램을 지우거나 PC를 초기화하면 모든 OTP를 잃습니다.' : ' 백업 없이 지우면 OTP를 모두 잃습니다.'),
+    h('div', { class: 'btns' },
+      h('button', { class: 'ghost', onclick: mode === 'popup' ? openManagePage : () => viewSettings('backup') }, '백업하기'),
+      h('button', { class: 'ghost', onclick: () => { snoozed = true; viewList(); } }, '나중에'))) : null;
+  if (mode === 'page') {
+    const addBtn = h('button', { class: 'primary', onclick: viewAdd }, icon('add'), '계정 추가');
+    frame('list', head('계정', subEl, [searchBar, addBtn]), nagEl, list, toast);
+  } else {
+    const showSearch = session.accounts.length > 4; // 계정이 적을 때는 검색창을 숨겨 공간을 아낀다
+    root.append(h('div', { class: 'top' }, title(), ib('add', '계정 추가', viewAdd), ib('settings', '관리 페이지 열기', openManagePage), ib('lock', '잠금', lock)),
+      ...[nagEl, showSearch ? searchBar : null].filter(Boolean), list, toast);
+  }
   draw();
   tick = setInterval(update, 1000);
   handlePendingQr(); // 화면에서 드래그로 읽은 QR이 기다리고 있으면 추가 여부를 묻는다 (관리 페이지에서만)
@@ -402,19 +560,42 @@ function viewAdd() {
   const typeSel = h('select', {}, h('option', { value: 'totp' }, 'TOTP (시간 기반 — 대부분의 서비스)'), h('option', { value: 'hotp' }, 'HOTP (횟수 기반 — 드묾)'));
   typeSel.value = 'totp';
   const counter = h('input', { type: 'number', value: '0', min: '0' });
-  root.append(h('div', { class: 'top' }, h('h1', {}, '계정 추가'), h('button', { onclick: viewList }, '취소')),
-    screenQrSection(),
-    h('h2', {}, '방법 2. QR 이미지 파일'),
-    mode === 'page'
-      ? h('div', {}, field('QR 이미지 파일 (PNG/JPG)', qrFile), h('p', { class: 'hint' }, '화면 캡처(Win+Shift+S)를 한 뒤 이 페이지에서 Ctrl+V로 붙여넣어도 됩니다. 이미지는 이 PC 안에서만 처리됩니다.'))
-      : h('p', { class: 'hint' }, 'QR 이미지는 ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openManagePage(); } }, '관리 페이지'), '에서 가져올 수 있습니다. (팝업은 파일 선택 시 닫힙니다)'),
-    h('h2', {}, '방법 3. otpauth 주소'), field('주소 (Google Authenticator 내보내기 주소도 가능)', uri),
-    h('button', { class: 'primary', onclick: () => fromText(uri.value).catch((e) => show(out, e.message)) }, '주소로 등록'),
-    h('hr'), h('h2', {}, '방법 4. 비밀키 직접 입력'),
-    field('서비스 이름 (예: GitHub)', issuer), field('계정 이름 (예: me@example.com)', label), field('비밀키 (Base32)', secret),
-    field('방식', typeSel), field('알고리즘', algo), field('자릿수', digits), field('주기(초, TOTP만)', period), field('카운터 (HOTP만)', counter),
-    h('button', { class: 'primary', onclick: () => add({ type: typeSel.value, counter: counter.value, issuer: issuer.value, label: label.value, secret: secret.value, algorithm: algo.value, digits: digits.value, period: period.value }) }, '직접 입력으로 등록'),
-    out, h('p', { class: 'hint' }, '비밀키와 QR은 다른 사람에게 보내거나 공개된 곳에 올리지 마세요.'));
+  const addRaw = () => add({ type: typeSel.value, counter: counter.value, issuer: issuer.value, label: label.value, secret: secret.value, algorithm: algo.value, digits: digits.value, period: period.value });
+  if (mode === 'page') {
+    frame('add', head('계정 추가', '아래 방법 중 하나로 등록하세요. 서비스 화면의 QR을 캡처(Win+Shift+S)해서 이 페이지에 붙여넣기(Ctrl+V)하는 방법이 가장 쉽습니다.', [h('button', { onclick: viewList }, '취소')]),
+      out,
+      h('div', { class: 'cards add-grid' },
+        h('div', { class: 'stack' },
+          screenQrSection(),
+          card('방법 2. QR 이미지 파일', field('QR 이미지 파일 (PNG/JPG)', qrFile), h('p', { class: 'hint' }, '화면 캡처(Win+Shift+S)를 한 뒤 이 페이지에서 Ctrl+V로 붙여넣어도 됩니다. 이미지는 이 PC 안에서만 처리됩니다.')),
+          card('방법 3. otpauth 주소', field('주소 (Google Authenticator 내보내기 주소도 가능)', uri), h('button', { class: 'primary', onclick: () => fromText(uri.value).catch((e) => show(out, e.message)) }, '주소로 등록'))),
+        card('방법 4. 비밀키 직접 입력',
+          h('div', { class: 'fgrid' }, wide(field('서비스 이름 (예: GitHub)', issuer)), wide(field('계정 이름 (예: me@example.com)', label)), wide(field('비밀키 (Base32)', secret)),
+            wide(field('방식', typeSel)), field('알고리즘', algo), field('자릿수', digits), field('주기(초, TOTP만)', period), field('카운터 (HOTP만)', counter)),
+          h('button', { class: 'primary', onclick: addRaw }, '직접 입력으로 등록'),
+          h('p', { class: 'hint' }, '비밀키와 QR은 다른 사람에게 보내거나 공개된 곳에 올리지 마세요.'))));
+  } else {
+    const fileHint = h('p', { class: 'hint' }, 'QR 이미지는 ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openManagePage(); } }, '관리 페이지'), '에서 가져올 수 있습니다. (팝업은 파일 선택 시 닫힙니다)');
+    const panels = {
+      screen: () => screenQrSection(),
+      uri: () => h('div', {}, field('주소 (Google Authenticator 내보내기 주소도 가능)', uri), h('button', { class: 'primary', onclick: () => fromText(uri.value).catch((e) => show(out, e.message)) }, '주소로 등록')),
+      manual: () => h('div', {},
+        h('div', { class: 'fgrid' }, wide(field('서비스 이름 (예: GitHub)', issuer)), wide(field('계정 이름 (예: me@example.com)', label)), wide(field('비밀키 (Base32)', secret)), wide(field('방식', typeSel)),
+          field('알고리즘', algo), field('자릿수', digits), field('주기(초, TOTP만)', period), field('카운터 (HOTP만)', counter)),
+        h('button', { class: 'primary', onclick: addRaw }, '직접 입력으로 등록'),
+        h('p', { class: 'hint' }, '비밀키와 QR은 다른 사람에게 보내거나 공개된 곳에 올리지 마세요.')),
+      file: () => fileHint,
+    };
+    const TABS = [['screen', '화면 QR'], ['uri', '주소'], ['manual', '직접 입력'], ['file', '이미지']];
+    const panel = h('div'), seg = h('div', { class: 'seg', role: 'tablist' });
+    const pick = (key) => {
+      for (const b of seg.children) b.classList.toggle('on', b.dataset.key === key);
+      panel.replaceChildren(panels[key]());
+    };
+    for (const [key, label] of TABS) seg.append(h('button', { 'data-key': key, role: 'tab', onclick: () => pick(key) }, label));
+    root.append(h('div', { class: 'top' }, ib('arrow_back', '취소', viewList), h('h1', {}, '계정 추가')), seg, panel, out);
+    pick('screen');
+  }
 }
 
 function viewEdit(a) {
@@ -422,21 +603,29 @@ function viewEdit(a) {
   const out = h('div');
   const issuer = h('input', { type: 'text', value: a.issuer }), label = h('input', { type: 'text', value: a.label });
   const algo = algoSelect(a.algorithm), digits = digitSelect(a.digits), period = h('input', { type: 'number', value: String(a.period), min: '1', max: '3600' });
-  const secret = h('input', { type: 'text', autocomplete: 'off', placeholder: '바꾸려면 새 비밀키 입력 (비워 두면 그대로)' });
+  const secret = h('input', { type: 'text', autocomplete: 'off', placeholder: '새 비밀키 (비워 두면 그대로)' });
   const isH = a.type === 'hotp', counter = h('input', { type: 'number', value: String(a.counter || 0), min: '0' });
-  root.append(h('div', { class: 'top' }, h('h1', {}, '계정 수정'), h('button', { onclick: viewList }, '취소')),
-    field('서비스 이름', issuer), field('계정 이름', label), field('알고리즘', algo), field('자릿수', digits), isH ? field('카운터 (서비스와 어긋났을 때 맞춤)', counter) : field('주기(초)', period), field('비밀키', secret),
-    h('button', { class: 'primary', onclick: async () => {
-      try {
-        const n = normalizeAccount({ type: a.type, counter: counter.value, issuer: issuer.value, label: label.value, secret: secret.value.trim() || a.secret, algorithm: algo.value, digits: digits.value, period: period.value });
-        if (session.accounts.some((x) => x.id !== a.id && accountKey(x) === accountKey(n))) throw new Error('같은 서비스·계정 이름이 이미 있습니다.');
-        Object.assign(a, n); await save(); viewList();
-      } catch (e) { show(out, e.message); }
-    } }, '저장'), out);
+  const saveBtn = h('button', { class: 'primary', onclick: async () => {
+    try {
+      const n = normalizeAccount({ type: a.type, counter: counter.value, issuer: issuer.value, label: label.value, secret: secret.value.trim() || a.secret, algorithm: algo.value, digits: digits.value, period: period.value });
+      if (session.accounts.some((x) => x.id !== a.id && accountKey(x) === accountKey(n))) throw new Error('같은 서비스·계정 이름이 이미 있습니다.');
+      Object.assign(a, n); await save(); viewList();
+    } catch (e) { show(out, e.message); }
+  } }, '저장');
+  if (mode === 'page') {
+    frame('list', head('계정 수정', [a.issuer, a.label].filter(Boolean).join(' · '), [h('button', { onclick: viewList }, '취소')]),
+      h('div', { class: 'narrow-card' }, card('', h('div', { class: 'fgrid' }, field('서비스 이름', issuer), field('계정 이름', label), field('알고리즘', algo), field('자릿수', digits),
+        isH ? field('카운터 (서비스와 어긋났을 때 맞춤)', counter) : field('주기(초)', period), wide(field('비밀키', secret))), saveBtn, out)));
+  } else {
+    root.append(h('div', { class: 'top' }, ib('arrow_back', '취소', viewList), h('h1', {}, '계정 수정')),
+      h('div', { class: 'fgrid' }, wide(field('서비스 이름', issuer)), wide(field('계정 이름', label)), field('알고리즘', algo), field('자릿수', digits),
+        wide(isH ? field('카운터 (서비스와 어긋났을 때 맞춤)', counter) : field('주기(초)', period)), wide(field('비밀키', secret))),
+      saveBtn, out);
+  }
 }
 
 // ---------- 설정 · 백업 (관리 페이지) ----------
-function viewSettings() {
+function viewSettings(section = 'general') {
   clear(); armIdle();
   const out = h('div');
   const lockSel = h('select', {}, [1, 5, 15, 30].map((m) => h('option', { value: String(m) }, m + '분')));
@@ -444,18 +633,26 @@ function viewSettings() {
   const sortSel = h('select', {}, h('option', { value: 'name' }, '이름순'), h('option', { value: 'custom' }, '사용자 지정 (목록에서 ↑↓로 이동)'));
   sortSel.value = settings.sortMode;
   const keepSel = h('select', {}, h('option', { value: 'off' }, '끄기 (팝업을 열 때마다 비밀번호 입력)'), h('option', { value: 'browser' }, '브라우저를 끌 때까지'),
-    h('option', { value: '1h' }, '1시간'), h('option', { value: '8h' }, '8시간'));
+    h('optgroup', { label: '기간 동안 유지 (브라우저를 꺼도 유지 · 키가 이 PC에 저장됨)' }, h('option', { value: '1h' }, '1시간'), h('option', { value: '8h' }, '8시간'), h('option', { value: '3d' }, '3일'), h('option', { value: '7d' }, '7일'), h('option', { value: '30d' }, '30일 (최대)')));
   keepSel.value = settings.keepUnlocked;
   const remSel = h('select', {}, h('option', { value: 'off' }, '끄기'), h('option', { value: '3d' }, '변경 후 3일'), h('option', { value: '7d' }, '변경 후 7일'), h('option', { value: '30d' }, '변경 후 30일'));
   remSel.value = settings.backupRemind;
+  const themeSel = h('select', {}, h('option', { value: 'light' }, '라이트 (밝은 화면)'), h('option', { value: 'dark' }, '다크 (어두운 화면)'), h('option', { value: 'auto' }, '시스템 설정 따르기'));
+  themeSel.value = settings.theme;
   const onSet = async () => {
     const keepChanged = keepSel.value !== settings.keepUnlocked;
-    settings.autoLockMin = Number(lockSel.value); settings.sortMode = sortSel.value; settings.keepUnlocked = keepSel.value; settings.backupRemind = remSel.value;
-    await saveSettings(); armIdle();
+    settings.autoLockMin = Number(lockSel.value); settings.sortMode = sortSel.value; settings.keepUnlocked = keepSel.value; settings.backupRemind = remSel.value; settings.theme = themeSel.value;
+    applyTheme(); await saveSettings(); armIdle();
     if (keepChanged) { await forget(); show(out, '저장했습니다. "잠금 해제 유지"는 다음에 마스터 비밀번호를 입력해 잠금을 풀 때부터 적용됩니다.', 'ok'); }
     else show(out, '설정을 저장했습니다.', 'ok');
   };
-  lockSel.addEventListener('change', onSet); sortSel.addEventListener('change', onSet); keepSel.addEventListener('change', onSet); remSel.addEventListener('change', onSet);
+  lockSel.addEventListener('change', onSet); sortSel.addEventListener('change', onSet); keepSel.addEventListener('change', () => {
+    const next = keepSel.value;
+    if (!KEEP_DISK.has(next) || KEEP_DISK.has(settings.keepUnlocked)) return onSet(); // 디스크에 키를 새로 두게 될 때만 확인
+    confirmBox('브라우저를 꺼도 잠금 해제를 유지할까요?',
+      '선택한 기간 동안 암호 키가 이 PC의 브라우저 저장소(디스크)에 저장됩니다.\n그 기간에는 PC나 브라우저 프로필 파일을 가져간 사람이 마스터 비밀번호 없이 OTP를 열 수 있습니다.\n나 혼자 쓰는 PC에서만 쓰고, 공용 PC에서는 쓰지 마세요. 잠금 버튼을 누르면 저장된 키가 바로 지워집니다.',
+      '이해했고 사용', onSet, () => { keepSel.value = settings.keepUnlocked; });
+  }); remSel.addEventListener('change', onSet); themeSel.addEventListener('change', onSet);
 
   const cur = h('input', { type: 'password', autocomplete: 'current-password' });
   const n1 = h('input', { type: 'password', autocomplete: 'new-password' }), n2 = h('input', { type: 'password', autocomplete: 'new-password' });
@@ -467,7 +664,7 @@ function viewSettings() {
       if (n1.value !== n2.value) throw new Error('새 비밀번호 두 칸이 서로 다릅니다.');
       await openVault(await storage.get('vault'), cur.value); // 현재 비밀번호 확인
       const { env, key } = await createVault(n1.value, { accounts: session.accounts }, 'otp-vault', wantsRemember()); // 새 salt로 다시 암호화
-      await storage.set('vault', env); session.key = key; session.kdf = env.kdf;
+      markOwn(env); await storage.set('vault', env); session.key = key; session.kdf = env.kdf;
       await forget(); await remember();
       cur.value = n1.value = n2.value = '';
       report(pwOut, true, '비밀번호를 바꿨습니다', '이전에 만든 백업 파일은 이전 비밀번호로 암호화되어 있으니 새 백업을 만들어 두세요.');
@@ -513,23 +710,31 @@ function viewSettings() {
     catch (e) { diagOut.replaceChildren(h('div', { class: 'dsum bad' }, '✗ 진단 실패: ' + e.message)); }
     diagBtn.disabled = false;
   } }, '진단 실행');
-  root.append(h('div', { class: 'top' }, h('h1', {}, '설정·백업'), h('button', { onclick: viewList }, '돌아가기')), out,
-    h('h2', {}, '일반'), field('자동 잠금 (관리 페이지에서 조작이 없을 때)', lockSel), field('목록 정렬', sortSel),
-    field('잠금 해제 유지 (이 PC에서 비밀번호 입력 줄이기)', keepSel),
-    h('p', { class: 'hint' }, '켜면 비밀번호를 한 번 입력한 뒤 정한 기간 동안 팝업을 열 때 다시 묻지 않습니다. 암호 키는 디스크에 저장되지 않고 브라우저 메모리에만 있으며, 잠금 버튼·자동 잠금·브라우저 종료·기간 만료 시 사라집니다. 잠금이 풀려 있는 동안 이 PC를 쓰는 사람은 OTP를 볼 수 있으니 자리를 비울 때는 Win+L로 PC를 잠그세요. 공용 PC에서는 끄세요.'),
-    field('백업 알림 (아직 백업하지 않은 변경이 있을 때)', remSel),
-    h('p', { class: 'hint' }, `마지막 백업: ${settings.lastBackupAt ? new Date(settings.lastBackupAt).toLocaleString('ko-KR') : '없음'} · 암호화 방식: ${session.kdf.name}`),
-    h('hr'), h('h2', {}, '마스터 비밀번호 변경'), field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut,
-    h('hr'), h('h2', {}, '백업 내보내기'),
-    h('div', { class: 'warn' }, '확장프로그램을 삭제하거나 브라우저 프로필·PC를 초기화하면 보관소가 사라집니다. 백업 파일을 별도 장소에 보관하세요. 다른 브라우저(Chrome ↔ Edge ↔ Firefox)로 옮길 때도 이 파일을 쓰며, 같은 마스터 비밀번호로 복원합니다.'), exportBtn, expOut,
-    h('hr'), h('h2', {}, '백업 가져오기 (기존 계정에 합침)'),
-    h('p', { class: 'hint' }, '가져오기 전에 현재 상태를 먼저 백업해 두는 것을 권장합니다. 백업 파일이 손상되었거나 비밀번호가 틀리면 아무것도 가져오지 않습니다.'),
-    field('백업 파일', file), field('백업 비밀번호', bpw), field('같은 서비스·계정 이름이 있을 때', policy), importBtn, impOut,
-    h('hr'), h('h2', {}, '자가 진단'),
-    h('p', { class: 'hint' }, '이 브라우저에서 핵심 기능(암호화·OTP 계산·저장소·QR 판독 등)이 실제로 동작하는지 확인합니다. 계정 데이터는 건드리지 않습니다. 문제가 있으면 결과를 복사해 개발자에게 보내 주세요.'),
-    h('div', { class: 'btns' }, diagBtn, diagCopy), diagNote, diagOut,
-    h('hr'), h('h2', {}, '보안 안내'),
-    h('p', { class: 'hint' }, 'PC의 악성코드·키로거, 브라우저 자체 침해, 잠금이 풀려 있는 동안의 메모리 접근, 클립보드 감시는 이 프로그램만으로 막을 수 없습니다. OTP는 가짜 사이트에 번호를 입력하게 만드는 실시간 피싱도 완전히 막지 못하므로, 서비스가 지원하면 Passkey 같은 피싱 저항 인증도 함께 쓰세요. 마스터 비밀번호를 잊으면 복구할 수 없습니다.'));
+  const lastBackup = `마지막 백업: ${settings.lastBackupAt ? new Date(settings.lastBackupAt).toLocaleString('ko-KR') : '없음'}`;
+  const bullets = (items) => h('ul', { class: 'plain' }, items.map((t) => h('li', {}, t)));
+  const pages = {
+    general: () => frame('general', head('설정', '잠금·목록·백업 알림의 기본 동작을 정합니다. 바꾸면 바로 저장됩니다.'), out,
+      h('div', { class: 'cards' },
+        card('잠금', field('자동 잠금 (관리 페이지에서 조작이 없을 때)', lockSel), field('잠금 해제 유지 (이 PC에서 비밀번호 입력 줄이기)', keepSel),
+          h('p', { class: 'hint' }, '켜면 비밀번호를 한 번 입력한 뒤 정한 기간 동안 팝업을 열 때 다시 묻지 않습니다. "브라우저를 끌 때까지"는 암호 키를 디스크가 아닌 브라우저 메모리에만 두며 브라우저를 끄면 사라집니다. 1시간~30일은 브라우저를 껐다 켜도 기간이 유지되도록 암호 키를 이 PC의 브라우저 저장소(디스크)에 저장하므로, 그 기간에는 PC나 브라우저 프로필 파일을 가져간 사람이 비밀번호 없이 OTP를 열 수 있습니다. 기간을 정하면 자동 잠금은 적용되지 않으며, 잠금 버튼을 누르거나 기간이 끝나면 저장된 키가 지워집니다. 자리를 비울 때는 Win+L로 PC를 잠그세요. 공용 PC에서는 끄세요.')),
+        card('화면·목록·알림', field('화면 테마', themeSel), field('목록 정렬', sortSel), field('백업 알림 (아직 백업하지 않은 변경이 있을 때)', remSel),
+          h('p', { class: 'hint' }, `${lastBackup} · 암호화 방식: ${session.kdf.name}`)))),
+    backup: () => frame('backup', head('백업·복원', `${lastBackup} · 현재 계정 ${session.accounts.length}개`),
+      h('div', { class: 'cards' },
+        card('백업 내보내기', h('div', { class: 'warn' }, '확장프로그램을 삭제하거나 브라우저 프로필·PC를 초기화하면 보관소가 사라집니다. 백업 파일을 별도 장소에 보관하세요. 다른 브라우저(Chrome ↔ Edge ↔ Firefox)로 옮길 때도 이 파일을 쓰며, 같은 마스터 비밀번호로 복원합니다.'), exportBtn, expOut),
+        card('백업 가져오기 (기존 계정에 합침)', h('p', { class: 'hint' }, '가져오기 전에 현재 상태를 먼저 백업해 두는 것을 권장합니다. 백업 파일이 손상되었거나 비밀번호가 틀리면 아무것도 가져오지 않습니다.'),
+          field('백업 파일', file), field('백업 비밀번호', bpw), field('같은 서비스·계정 이름이 있을 때', policy), importBtn, impOut))),
+    security: () => frame('security', head('보안', '마스터 비밀번호를 바꾸고, 이 프로그램이 지켜 주는 것과 못 막는 것을 확인합니다.'),
+      h('div', { class: 'cards' },
+        card('마스터 비밀번호 변경', field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut),
+        card('보안 안내', h('h3', {}, '지켜 주는 것'),
+          bullets(['서버·계정 없이 이 브라우저 안에만 저장', '마스터 비밀번호로 암호화 (Argon2id + AES-256-GCM)', '어떤 데이터도 외부로 전송하지 않음']),
+          h('h3', {}, '막을 수 없는 것'),
+          bullets(['PC의 악성코드·키로거, 브라우저 자체 침해', '잠금이 풀려 있는 동안의 메모리 접근, 클립보드 감시', '가짜 사이트에 번호를 입력하게 만드는 실시간 피싱 (서비스가 지원하면 Passkey도 함께 쓰세요)', '마스터 비밀번호 분실: 복구할 방법이 없으니 백업과 함께 안전한 곳에 적어 두세요'])))),
+    diag: () => frame('diag', head('자가 진단', '이 브라우저에서 핵심 기능(암호화·OTP 계산·저장소·QR 판독 등)이 실제로 동작하는지 확인합니다. 계정 데이터는 건드리지 않습니다.'),
+      card('진단', h('p', { class: 'hint' }, '문제가 있으면 결과를 복사해 개발자에게 보내 주세요.'), h('div', { class: 'btns' }, diagBtn, diagCopy), diagNote, diagOut)),
+  };
+  (pages[section] || pages.general)();
 }
 
 if (mode === 'page') onSessionChange((ch) => { if (ch[PENDING_KEY] && ch[PENDING_KEY].newValue && session) handlePendingQr(); });

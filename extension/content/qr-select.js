@@ -30,7 +30,7 @@
     stop();
     const made = makeHost(); host = made.host;
     const layer = el('div', 'position:fixed;left:0;top:0;width:100vw;height:100vh;cursor:crosshair;background:rgba(0,0,0,.28);touch-action:none;user-select:none;');
-    const hint = el('div', "position:fixed;left:50%;top:18px;transform:translateX(-50%);padding:10px 16px;border-radius:10px;background:#0b1020;color:#e8eef9;font:600 14px/1.5 system-ui,'Malgun Gothic',sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.45);pointer-events:none;", 'QR 코드를 마우스로 드래그해서 영역을 지정하세요 (Esc: 취소)');
+    const hint = el('div', "position:fixed;left:50%;top:18px;transform:translateX(-50%);padding:10px 16px;border-radius:10px;background:#0b1020;color:#e8eef9;font:600 14px/1.5 system-ui,'Malgun Gothic',sans-serif;max-width:80vw;text-align:center;box-shadow:0 4px 18px rgba(0,0,0,.45);pointer-events:none;", 'QR 코드를 마우스로 드래그해서 영역을 지정하세요 (Esc: 취소) · 화면은 이 PC 안에서만 처리되며 저장·전송되지 않습니다');
     const box = el('div', 'position:fixed;display:none;border:2px solid #5ee0a0;box-shadow:0 0 0 100vmax rgba(0,0,0,.5);pointer-events:none;box-sizing:border-box;');
     layer.append(box); made.root.append(layer, hint); mount(host);
 

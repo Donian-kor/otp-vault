@@ -60,8 +60,8 @@ export async function runDiagnostics({ storage, sessionStore, manifest }) {
     const v = 'v' + Date.now(); await storage.set('__diag', v); const r = await storage.get('__diag'); await storage.remove('__diag');
     return { ok: r === v && (await storage.get('__diag')) === undefined };
   });
-  await run('메모리 전용 저장소(storage.session) — "잠금 해제 유지"에 필요', async () => {
-    if (!sessionStore.available) return { ok: null, detail: '지원하지 않음 → 잠금 해제 유지를 쓸 수 없습니다' };
+  await run('메모리 전용 저장소(storage.session) — "잠금 해제 유지: 브라우저를 끌 때까지"에 필요', async () => {
+    if (!sessionStore.available) return { ok: null, detail: '지원하지 않음 → "브라우저를 끌 때까지" 옵션을 쓸 수 없습니다 (기간을 정하는 옵션은 쓸 수 있습니다)' };
     const v = 'v' + Date.now(); await sessionStore.set('__diag', v); const r = await sessionStore.get('__diag'); await sessionStore.remove('__diag');
     return { ok: r === v };
   });

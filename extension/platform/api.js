@@ -27,3 +27,7 @@ export const tabsApi = {
 export const onSessionChange = (cb) => {
   if (api.storage.onChanged) api.storage.onChanged.addListener((changes, area) => { if (area === 'session') cb(changes); });
 };
+// 보관소(storage.local의 vault)가 어느 창에서든 바뀌면 알려 준다. 이 창이 쓴 것도 함께 온다.
+export const onVaultChange = (cb) => {
+  if (api.storage.onChanged) api.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.vault) cb(changes.vault); });
+};

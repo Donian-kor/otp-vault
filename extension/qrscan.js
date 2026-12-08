@@ -6,6 +6,7 @@ export async function scanQr(blob) {
   let bmp;
   try { bmp = await createImageBitmap(blob); }
   catch { throw new Error('이미지 파일을 열 수 없습니다. PNG 또는 JPG 파일인지 확인해 주세요.'); }
+  try {
   if ('BarcodeDetector' in globalThis) {
     try {
       const r = await new BarcodeDetector({ formats: ['qr_code'] }).detect(bmp);
@@ -22,4 +23,5 @@ export async function scanQr(blob) {
     if (text) return text;
   }
   throw new Error('QR 코드를 읽지 못했습니다. QR 부분만 크게 잘라서 다시 시도하거나 비밀키를 직접 입력해 주세요.');
+  } finally { bmp.close?.(); } // 이미지 메모리를 바로 돌려준다
 }
