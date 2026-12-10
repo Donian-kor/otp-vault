@@ -1,4 +1,4 @@
-import { storage, sessionStore, openManagePage, manifest, tabsApi, onSessionChange, onVaultChange } from './platform/api.js';
+import { storage, sessionStore, openManagePage, manifest, tabsApi, onSessionChange, onVaultChange, cloudPermission, extensionId, launchAuth } from './platform/api.js';
 import { PENDING_KEY } from './core/screenqr.js';
 import { runDiagnostics, formatReport, summarize } from './core/diagnostics.js';
 import { LOGO } from './logo.js';
@@ -8,12 +8,16 @@ import { totp, hotp, formatCode } from './core/totp.js';
 import { parseOtpauth } from './core/uri.js';
 import { parseMigration } from './core/migration.js';
 import { normalizeAccount, accountKey } from './core/account.js';
+import { adoptPayload, stamp, stampCounter, markDeleted, pruneDeleted } from './core/sync.js'; // 기기 간 동기화를 위한 수정 시각·삭제 기록
+import { syncOnce, applyMerged, adoptCloudVault, replaceRemote } from './core/cloud.js';
+import { DriveProvider, createTokenSource } from './core/gdrive.js';
+import { DEFAULT_GOOGLE_CLIENT_ID } from './core/config.js';
 import { scanQr } from './qrscan.js';
 
 const mode = document.body.dataset.mode; // 'popup' | 'page'
 const root = document.getElementById('app');
 const MAX_FILE = 5 * 1024 * 1024;
-const DEFAULTS = { autoLockMin: 5, sortMode: 'name', keepUnlocked: 'off', backupRemind: '7d', lastBackupAt: null, dirtySince: null, theme: 'light' };
+const DEFAULTS = { autoLockMin: 5, sortMode: 'name', keepUnlocked: 'off', backupRemind: '7d', lastBackupAt: null, dirtySince: null, theme: 'light', cloudEnabled: false, googleClientId: '', cloudLastSync: null, cloudReplacePending: false };
 const REMIND_DAYS = { '3d': 3, '7d': 7, '30d': 30 };
 const KEEP_MS = { '1h': 3600e3, '8h': 8 * 3600e3, '3d': 3 * 86400e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3 };
 let session = null;            // { key, kdf, accounts } — 잠금 해제 중에만 메모리에 존재
@@ -183,6 +187,9 @@ async function loadSettings() {
   if (!['off', '3d', '7d', '30d'].includes(settings.backupRemind)) settings.backupRemind = DEFAULTS.backupRemind;
   for (const k of ['lastBackupAt', 'dirtySince']) if (!Number.isFinite(settings[k])) settings[k] = null;
   if (!['light', 'dark', 'auto'].includes(settings.theme)) settings.theme = DEFAULTS.theme;
+  settings.cloudEnabled = settings.cloudEnabled === true; settings.cloudReplacePending = settings.cloudReplacePending === true;
+  if (typeof settings.googleClientId !== 'string') settings.googleClientId = '';
+  if (!Number.isFinite(settings.cloudLastSync)) settings.cloudLastSync = null;
   applyTheme();
 }
 const saveSettings = () => storage.set('settings', settings);
@@ -190,10 +197,15 @@ const saveSettings = () => storage.set('settings', settings);
 function applyTheme() { if (document.documentElement) document.documentElement.dataset.theme = settings.theme; }
 // 저장은 항상 한 번에 하나씩, 호출한 순서대로 한다 (빠르게 연달아 눌러도 예전 내용이 나중에 덮어쓰지 않도록)
 let saveChain = Promise.resolve();
-function save() { return (saveChain = saveChain.then(writeVault, writeVault)); }
+function save({ sync = true } = {}) {
+  const p = (saveChain = saveChain.then(writeVault, writeVault));
+  if (sync) p.then(scheduleSync, () => {}); // 저장이 끝나면 클라우드 동기화 예약 (동기화가 직접 저장할 때는 sync:false)
+  return p;
+}
 async function writeVault() {
   if (!session) return;
-  const env = await seal(session.key, { format: 'otp-vault', kdf: session.kdf }, { accounts: session.accounts });
+  session.deleted = pruneDeleted(session.deleted);
+  const env = await seal(session.key, { format: 'otp-vault', kdf: session.kdf }, { accounts: session.accounts, deleted: session.deleted });
   markOwn(env); await storage.set('vault', env);
   if (!settings.dirtySince) { settings.dirtySince = Date.now(); await saveSettings(); } // 마지막 백업 이후 처음 바뀐 시각
 }
@@ -207,8 +219,10 @@ onVaultChange((ch) => {
     if (env.cipher && ownNonces.has(env.cipher.nonce)) return; // 내가 쓴 것
     try {
       const { payload } = await openWithKey(env, session.key);
+      const ad = adoptPayload(payload);
       const byId = new Map(session.accounts.map((a) => [a.id, a]));
-      session.accounts = payload.accounts.map((n) => { const old = byId.get(n.id); return old ? Object.assign(old, n) : n; }); // 열려 있는 수정 화면이 잡고 있는 객체는 그대로 유지
+      session.deleted = ad.deleted;
+      session.accounts = ad.accounts.map((n) => { const old = byId.get(n.id); return old ? Object.assign(old, n) : n; }); // 열려 있는 수정 화면이 잡고 있는 객체는 그대로 유지
       session.kdf = env.kdf;
       if (redrawList) redrawList();
     } catch { lock(); }                                        // 비밀번호가 바뀐 경우 등: 다시 잠금 해제
@@ -223,7 +237,7 @@ function backupNag() {
 }
 function armIdle() { clearTimeout(idle); if (session && !keepOnDisk()) idle = setTimeout(lock, settings.autoLockMin * 60 * 1000); }
 ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => session && armIdle()));
-function lock() { session = null; clearTimeout(idle); if (overlayEl) { overlayEl.remove(); overlayEl = null; } forget().finally(start); }
+function lock() { session = null; clearTimeout(idle); clearTimeout(syncTimer); clearGoogleToken(); if (overlayEl) { overlayEl.remove(); overlayEl = null; } forget().finally(start); }
 
 // ---------- "잠금 해제 유지" ----------
 // '브라우저를 끌 때까지': 키를 디스크가 아닌 브라우저 메모리(storage.session)에만 둔다 (브라우저를 끄면 사라짐).
@@ -247,11 +261,152 @@ async function tryRemembered(env) {
   if (!c) { if (!wantsRemember()) await forget(); return null; }
   const stale = (c.expiresAt && Date.now() > c.expiresAt) || c.salt !== env.kdf.salt;
   if (!stale) {
-    try { const key = await importKey(c.jwk); const { payload } = await openWithKey(env, key); return { key, kdf: env.kdf, accounts: payload.accounts }; }
+    try { const key = await importKey(c.jwk); const { payload } = await openWithKey(env, key); const ad = adoptPayload(payload); return { key, kdf: env.kdf, accounts: ad.accounts, deleted: ad.deleted }; }
     catch { /* 아래에서 지우고 비밀번호를 묻는다 */ }
   }
   await forget();
   return null;
+}
+
+// ---------- 클라우드 동기화 (구글 드라이브) ----------
+// 켜면 암호화된 보관소 파일 하나를 내 구글 드라이브의 앱 전용 숨김 폴더에 두고, 이 기기와 다른 기기(PC·안드로이드)가 서로 합친다.
+// 클라우드에는 마스터 비밀번호나 키가 올라가지 않는다. 합치는 규칙은 core/sync.js, 서버와 주고받는 부분은 core/cloud.js·core/gdrive.js.
+const cloud = { status: 'idle', message: '', remote: null, paint: null };
+const setCloud = (status, message = '', remote = null) => { cloud.status = status; cloud.message = message; cloud.remote = remote; if (cloud.paint) cloud.paint(); };
+const clientId = () => (settings.googleClientId || DEFAULT_GOOGLE_CLIENT_ID).trim();
+const redirectUrl = () => `https://${extensionId()}.chromiumapp.org/`;
+let memToken = null; // 접근 토큰: 디스크에는 쓰지 않고 메모리(와 브라우저 세션 저장소)에만 둔다
+const tokenCache = { get: async () => memToken || (await sessionStore.get('gtoken')), set: async (k, v) => { memToken = v; await sessionStore.set('gtoken', v); } };
+const clearGoogleToken = () => { memToken = null; return sessionStore.remove('gtoken'); };
+const tokenSource = createTokenSource({ getClientId: clientId, getRedirectUrl: redirectUrl, launch: launchAuth, cache: tokenCache });
+const makeProvider = (interactive) => new DriveProvider({ getToken: () => tokenSource(interactive), onUnauthorized: clearGoogleToken });
+const CLOUD_ERRORS = {
+  NO_CLIENT_ID: '구글 클라이언트 ID가 설정되지 않았습니다.',
+  AUTH: '구글 로그인이 필요합니다. 관리 페이지의 설정에서 "지금 동기화"를 눌러 다시 연결하세요.',
+  DENIED: '구글 연결이 허용되지 않았거나 로그인 창이 닫혔습니다.',
+  FORBIDDEN: '구글 드라이브가 요청을 거부했습니다. 구글 클라우드의 Drive API 사용 설정과 drive.appdata 권한, 테스트 사용자 등록을 확인하세요.',
+  CONFLICT: '다른 기기와 동시에 바뀌었습니다. 잠시 뒤 다시 시도해 주세요.',
+  BAD_DATA: '클라우드에 있는 파일이 올바른 형식이 아닙니다.',
+  NETWORK: '인터넷에 연결하지 못했습니다.',
+};
+const cloudErrText = (e) => CLOUD_ERRORS[e && e.code] || (e && e.message) || '동기화하지 못했습니다.';
+
+let syncing = false, syncAgain = false, syncTimer = null;
+async function syncNow({ interactive = false } = {}) {
+  if (!session || !settings.cloudEnabled) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; setCloud('syncing');
+  try {
+    if (settings.cloudReplacePending) { // 비밀번호를 바꾼 뒤 클라우드 교체에 실패했던 경우: 먼저 마무리
+      await replaceRemote(session, makeProvider(interactive));
+      settings.cloudReplacePending = false;
+    }
+    const r = await syncOnce(session, makeProvider(interactive));
+    if (r.status === 'other-vault') { setCloud('other-vault', '', r.remote); return; }
+    if (r.merged && r.merged.changedLocal) { applyMerged(session, r.merged); await save({ sync: false }); if (redrawList) redrawList(); }
+    settings.cloudLastSync = Date.now(); await saveSettings();
+    setCloud('ok');
+  } catch (e) {
+    setCloud(['AUTH', 'NO_CLIENT_ID', 'DENIED'].includes(e && e.code) ? 'needs-login' : 'error', cloudErrText(e));
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; scheduleSync(); }
+  }
+}
+// 저장 직후에는 잠깐 모아서(여러 번 연달아 바꿔도 한 번만) 동기화한다. 팝업은 곧 닫힐 수 있어 더 짧게 기다린다.
+function scheduleSync() { if (!session || !settings.cloudEnabled) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), mode === 'popup' ? 500 : 3000); }
+const cloudKick = () => { if (settings.cloudEnabled) syncNow(); };
+
+// 클라우드의 보관소를 이 기기의 보관소로 삼는다. 이 기기에 계정이 있으면 합친다.
+async function adoptRemote(remote, password) {
+  const local = session ? { accounts: session.accounts, deleted: session.deleted || [] } : null;
+  const r = await adoptCloudVault({ remote, password, local, extractable: wantsRemember() });
+  if (r.changedRemote) await makeProvider(false).write(r.env, remote); // 올리는 데 실패하면 이 기기는 아직 바꾸지 않는다
+  markOwn(r.env); await storage.set('vault', r.env);
+  session = { key: r.key, kdf: r.kdf, accounts: r.accounts, deleted: r.deleted };
+  await forget(); await remember(); armIdle();
+  settings.cloudEnabled = true; settings.cloudLastSync = Date.now(); await saveSettings();
+  setCloud('ok'); if (redrawList) redrawList();
+}
+
+const CLOUD_STATUS = { idle: '대기 중', syncing: '동기화하는 중...', ok: '동기화됨', 'needs-login': '구글 로그인이 필요합니다', 'other-vault': '클라우드에 다른 보관소가 있습니다', error: '오류' };
+function cloudCard() {
+  const idInput = h('input', { type: 'text', value: settings.googleClientId || '', placeholder: '123456789-abcdef.apps.googleusercontent.com', autocomplete: 'off', spellcheck: 'false' });
+  const ro = (value) => { const i = h('input', { type: 'text', value, readonly: '' }); i.addEventListener('focus', () => i.select()); return i; };
+  const statusEl = h('p', { class: 'hint' }), adoptBox = h('div'), out = h('div');
+  const connectBtn = h('button', { class: 'primary' }), offBtn = h('button', { class: 'ghost' }, '연결 해제');
+  const adoptForm = () => {
+    const pw = h('input', { type: 'password', autocomplete: 'off' });
+    const go = h('button', { class: 'primary', onclick: async () => {
+      if (!pw.value) return show(out, '클라우드 보관소의 마스터 비밀번호를 입력해 주세요.');
+      go.disabled = true; show(out, '합치는 중입니다... (1~2초)', 'ok');
+      try { await adoptRemote(cloud.remote, pw.value); show(out, '클라우드 보관소와 합쳤습니다. 이 기기의 마스터 비밀번호가 클라우드 보관소의 비밀번호로 바뀌었습니다.', 'ok'); }
+      catch (e) { show(out, e && e.code ? cloudErrText(e) : (e.message || '합치지 못했습니다.')); go.disabled = false; }
+    } }, '합치기');
+    return h('div', {}, h('div', { class: 'warn' }, '클라우드에 이미 다른 보관소가 있습니다. 다른 기기에서 새로 만들었거나 마스터 비밀번호를 바꾼 경우입니다. 그 보관소의 마스터 비밀번호를 입력하면 이 기기의 계정을 합치고, 이 기기의 마스터 비밀번호도 그 비밀번호로 바뀝니다.'), field('클라우드 보관소의 마스터 비밀번호', pw), go);
+  };
+  const paint = () => {
+    const on = settings.cloudEnabled, last = settings.cloudLastSync ? new Date(settings.cloudLastSync).toLocaleString('ko-KR') : '없음';
+    statusEl.textContent = on ? `상태: ${CLOUD_STATUS[cloud.status] || ''}${cloud.message ? ' — ' + cloud.message : ''} · 마지막 동기화: ${last}` : '상태: 꺼져 있음';
+    connectBtn.textContent = on ? '지금 동기화' : '구글 드라이브 연결'; offBtn.hidden = !on;
+    adoptBox.replaceChildren(...(on && cloud.status === 'other-vault' ? [adoptForm()] : []));
+  };
+  cloud.paint = paint;
+  connectBtn.addEventListener('click', async () => {
+    const id = idInput.value.trim(), on = settings.cloudEnabled;
+    if (!id && !DEFAULT_GOOGLE_CLIENT_ID) return show(out, '구글 클라이언트 ID를 먼저 입력해 주세요. (만드는 방법은 README의 "클라우드 동기화" 참고)');
+    if (!on) {
+      let granted = false;
+      try { granted = await cloudPermission.request(); } catch (e) { return show(out, e.message || '권한을 요청하지 못했습니다.'); } // 버튼을 누른 직후에 해야 한다
+      if (!granted) return show(out, '권한을 허용하지 않아 연결하지 못했습니다.');
+      settings.cloudEnabled = true;
+    }
+    if (id !== settings.googleClientId) { settings.googleClientId = id; await clearGoogleToken(); }
+    await saveSettings(); out.replaceChildren(); paint();
+    await syncNow({ interactive: true });
+    if (cloud.status === 'ok') show(out, '동기화했습니다.', 'ok'); else if (cloud.status !== 'other-vault') show(out, cloud.message || '동기화하지 못했습니다.');
+  });
+  offBtn.addEventListener('click', async () => {
+    settings.cloudEnabled = false; await saveSettings(); await clearGoogleToken();
+    try { await cloudPermission.remove(); } catch { /* 무시 */ }
+    setCloud('idle'); show(out, '연결을 해제했습니다. 구글 드라이브의 앱 데이터 파일은 그대로 남아 있습니다.', 'ok');
+  });
+  paint();
+  return card('클라우드 동기화 (구글 드라이브)',
+    h('p', { class: 'hint' }, '켜면 암호화된 보관소 파일 하나가 내 구글 드라이브의 숨김 앱 전용 폴더에 저장되고, 이 기기와 다른 기기(PC·안드로이드)가 서로 변경 내용을 합칩니다. 마스터 비밀번호와 복호화 키는 올라가지 않으며, 이 프로그램은 그 폴더 밖의 드라이브 파일에는 접근할 수 없습니다(drive.appdata 권한). 구글 계정이 뚫려도 마스터 비밀번호가 방어선이므로 길고 다른 곳에 쓰지 않는 비밀번호를 쓰세요. 동기화를 켜면 구글과 통신하며, 켜는 순간 브라우저가 권한을 한 번 물어봅니다.'),
+    field('구글 클라이언트 ID (웹 애플리케이션)', idInput),
+    field('이 브라우저의 리디렉션 주소 — 구글 클라우드의 클라이언트에 등록하세요', ro(redirectUrl())),
+    statusEl, h('div', { class: 'btns' }, connectBtn, offBtn), out, adoptBox);
+}
+
+// 새 기기: 보관소를 새로 만들지 않고, 다른 기기에서 동기화해 둔 클라우드 보관소를 가져온다.
+function cloudRestoreBox() {
+  const idInput = h('input', { type: 'text', value: settings.googleClientId || '', placeholder: '123456789-abcdef.apps.googleusercontent.com', autocomplete: 'off', spellcheck: 'false' });
+  const pw = h('input', { type: 'password', autocomplete: 'off' }), out = h('div');
+  const rd = h('input', { type: 'text', value: redirectUrl(), readonly: '' }); rd.addEventListener('focus', () => rd.select());
+  const btn = h('button', { onclick: async () => {
+    const id = idInput.value.trim();
+    if (!id && !DEFAULT_GOOGLE_CLIENT_ID) return show(out, '구글 클라이언트 ID를 입력해 주세요.');
+    if (!pw.value) return show(out, '클라우드 보관소의 마스터 비밀번호를 입력해 주세요.');
+    btn.disabled = true;
+    try {
+      let granted = false; try { granted = await cloudPermission.request(); } catch (e) { throw new Error(e.message || '권한을 요청하지 못했습니다.'); }
+      if (!granted) throw new Error('권한을 허용하지 않아 연결하지 못했습니다.');
+      if (id !== settings.googleClientId) { settings.googleClientId = id; await clearGoogleToken(); }
+      show(out, '구글에 연결하는 중입니다...', 'ok');
+      const remote = await makeProvider(true).read();
+      if (!remote) throw new Error('이 구글 계정의 드라이브에 동기화된 보관소가 없습니다. 먼저 다른 기기에서 동기화를 켜 주세요.');
+      show(out, '암호 키를 계산하는 중입니다... (1~2초)', 'ok');
+      const r = await adoptCloudVault({ remote, password: pw.value, local: null, extractable: wantsRemember() });
+      markOwn(r.env); await storage.set('vault', r.env);
+      session = { key: r.key, kdf: r.kdf, accounts: r.accounts, deleted: r.deleted };
+      settings.cloudEnabled = true; settings.cloudLastSync = Date.now(); await saveSettings();
+      await remember(); armIdle(); viewList();
+    } catch (e) { session = null; show(out, cloudErrText(e)); btn.disabled = false; }
+  } }, '구글 드라이브에서 가져오기');
+  return h('section', { class: 'card' }, h('h2', {}, '구글 드라이브에서 가져오기'),
+    h('p', { class: 'hint' }, '다른 기기에서 클라우드 동기화를 켜 두었다면, 새 보관소를 만들지 말고 여기서 가져오세요. 그 보관소의 마스터 비밀번호가 이 기기의 마스터 비밀번호가 됩니다.'),
+    field('구글 클라이언트 ID (웹 애플리케이션)', idInput), field('이 브라우저의 리디렉션 주소 (구글 클라우드에 등록)', rd), field('클라우드 보관소의 마스터 비밀번호', pw), btn, out);
 }
 
 // 중복(같은 서비스·계정 이름) 처리: policy 'skip' = 건너뜀, 'replace' = 새 값으로 덮어씀
@@ -261,8 +416,13 @@ function merge(list, policy = 'skip') {
   for (const raw of list) {
     let a; try { a = normalizeAccount(raw); } catch { skipped++; continue; }
     const k = accountKey(a), ex = index.get(k);
-    if (ex) { if (policy === 'replace') { Object.assign(ex, a); replaced++; } else skipped++; continue; }
-    const rec = { ...a, id: crypto.randomUUID(), favorite: raw.favorite === true, createdAt: Date.now() };
+    if (ex) {
+      if (policy === 'replace') { const oc = ex.counter; Object.assign(ex, a); stamp(ex); if (ex.type === 'hotp' && (ex.counter !== oc || !Number.isFinite(ex.counterAt))) stampCounter(ex); replaced++; }
+      else skipped++;
+      continue;
+    }
+    const t = Date.now();
+    const rec = { ...a, id: crypto.randomUUID(), favorite: raw.favorite === true, createdAt: t, updatedAt: t, ...(a.type === 'hotp' ? { counterAt: t } : {}) };
     session.accounts.push(rec); index.set(k, rec); added++;
   }
   return { added, replaced, skipped };
@@ -304,7 +464,7 @@ async function start() {
   const env = await storage.get('vault');
   if (!env) return viewCreate();
   const hit = await tryRemembered(env);
-  if (hit) { session = hit; armIdle(); return viewList(); }
+  if (hit) { session = hit; armIdle(); viewList(); cloudKick(); return; }
   viewUnlock(env);
 }
 
@@ -344,10 +504,10 @@ function viewCreate() {
     } catch (e) { show(out, e.message); btn.disabled = false; }
   } }, '보관소 만들기');
   pw2.addEventListener('keydown', (e) => e.key === 'Enter' && !btn.disabled && btn.click());
-  const warn = h('div', { class: 'warn' }, '마스터 비밀번호를 잊으면 개발자도 복구할 수 없습니다. 반드시 안전한 곳에 따로 적어 두세요. 모든 데이터는 이 브라우저 안에만 암호화되어 저장되며 서버로 전송되지 않습니다.');
+  const warn = h('div', { class: 'warn' }, '마스터 비밀번호를 잊으면 개발자도 복구할 수 없습니다. 반드시 안전한 곳에 따로 적어 두세요. 모든 데이터는 이 브라우저 안에만 암호화되어 저장되며, 클라우드 동기화를 켜지 않는 한 어디로도 전송되지 않습니다.');
   if (mode === 'page') {
     root.append(h('div', { class: 'auth' }, authBrand(), h('div', { class: 'auth-grid' },
-      h('section', { class: 'card' }, h('h2', {}, '새 보관소 만들기'), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out), restoreBox())));
+      h('section', { class: 'card' }, h('h2', {}, '새 보관소 만들기'), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out), restoreBox(), cloudRestoreBox())));
     return;
   }
   root.append(h('div', { class: 'top' }, title()), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out,
@@ -365,13 +525,14 @@ function viewUnlock(env) {
       show(out, '암호 키를 계산하는 중입니다... (1~2초)', 'ok');
       let { payload, key } = await openVault(env, pw.value, 'otp-vault', wantsRemember());
       let kdf = env.kdf;
+      const ad = adoptPayload(payload);
       if (kdf.name !== KDF_ARGON2) { // 이전 버전 보관소: 같은 비밀번호로 Argon2id 방식으로 자동 업그레이드
         show(out, '보안 방식을 Argon2id로 업그레이드하는 중입니다... (한 번만)', 'ok');
-        const up = await createVault(pw.value, { accounts: payload.accounts }, 'otp-vault', wantsRemember());
+        const up = await createVault(pw.value, { accounts: ad.accounts, deleted: ad.deleted }, 'otp-vault', wantsRemember());
         markOwn(up.env); await storage.set('vault', up.env); key = up.key; kdf = up.env.kdf;
       }
-      session = { key, kdf, accounts: payload.accounts };
-      await remember(); armIdle(); viewList();
+      session = { key, kdf, accounts: ad.accounts, deleted: ad.deleted };
+      await remember(); armIdle(); viewList(); cloudKick();
     } catch (e) { show(out, e.message); btn.disabled = false; pw.select(); }
   };
   const btn = h('button', { class: 'primary', onclick: go }, '잠금 해제');
@@ -439,7 +600,7 @@ function viewList() {
     let armed = false, timer;
     return { icon: 'delete', label: '삭제', danger: true, title: '두 번 눌러 삭제', fn: async (setLabel) => {
       if (!armed) { armed = true; setLabel('정말 삭제?'); flash('한 번 더 누르면 삭제됩니다. 서비스에서 OTP를 다시 설정하기 전에는 복구할 수 없습니다.'); timer = setTimeout(() => { armed = false; setLabel('삭제'); }, 4000); return true; }
-      clearTimeout(timer); session.accounts = session.accounts.filter((x) => x.id !== a.id); await save(); draw();
+      clearTimeout(timer); session.deleted = markDeleted(session.deleted, a); session.accounts = session.accounts.filter((x) => x.id !== a.id); await save(); draw();
     } };
   };
   const update = async () => {
@@ -484,8 +645,8 @@ function viewList() {
       const lead = h('div', { class: 'lead' }, svg, avatar(a));
       const nameEl = h('div', { class: 'name', title: (a.issuer ? a.issuer + ' · ' : '') + a.label },
         h('b', {}, h('span', { class: 't' }, a.issuer || '(서비스 이름 없음)'), mode === 'popup' && a.favorite ? icon('star') : null), h('span', {}, a.label));
-      const toggleFav = async () => { a.favorite = !a.favorite; await save(); draw(); };
-      const nextAct = { icon: 'skip_next', label: '다음 번호', title: '서비스에서 인증에 성공한 뒤 눌러 다음 번호로 넘깁니다', fn: async () => { a.counter += 1; await save(); draw(); flash('다음 번호로 넘겼습니다'); } };
+      const toggleFav = async () => { a.favorite = !a.favorite; stamp(a); await save(); draw(); };
+      const nextAct = { icon: 'skip_next', label: '다음 번호', title: '서비스에서 인증에 성공한 뒤 눌러 다음 번호로 넘깁니다', fn: async () => { a.counter += 1; stampCounter(a); await save(); draw(); flash('다음 번호로 넘겼습니다'); } };
       const editAct = { icon: 'edit', label: '수정', fn: () => viewEdit(a) };
       let row;
       if (mode === 'page') {
@@ -609,7 +770,8 @@ function viewEdit(a) {
     try {
       const n = normalizeAccount({ type: a.type, counter: counter.value, issuer: issuer.value, label: label.value, secret: secret.value.trim() || a.secret, algorithm: algo.value, digits: digits.value, period: period.value });
       if (session.accounts.some((x) => x.id !== a.id && accountKey(x) === accountKey(n))) throw new Error('같은 서비스·계정 이름이 이미 있습니다.');
-      Object.assign(a, n); await save(); viewList();
+      const oc = a.counter; Object.assign(a, n); stamp(a); if (isH && a.counter !== oc) stampCounter(a);
+      await save(); viewList();
     } catch (e) { show(out, e.message); }
   } }, '저장');
   if (mode === 'page') {
@@ -663,11 +825,20 @@ function viewSettings(section = 'general') {
       if (n1.value.length < 10) throw new Error('새 비밀번호는 10자 이상이어야 합니다.');
       if (n1.value !== n2.value) throw new Error('새 비밀번호 두 칸이 서로 다릅니다.');
       await openVault(await storage.get('vault'), cur.value); // 현재 비밀번호 확인
-      const { env, key } = await createVault(n1.value, { accounts: session.accounts }, 'otp-vault', wantsRemember()); // 새 salt로 다시 암호화
+      if (settings.cloudEnabled) { // 다른 기기에서 바뀐 내용이 사라지지 않도록 먼저 합친 뒤에 바꾼다
+        await syncNow();
+        if (cloud.status !== 'ok') throw new Error('클라우드와 먼저 동기화하지 못해 비밀번호를 바꾸지 않았습니다. ' + (cloud.message || '설정에서 "지금 동기화"를 눌러 연결 상태를 확인하세요.'));
+      }
+      const { env, key } = await createVault(n1.value, { accounts: session.accounts, deleted: session.deleted || [] }, 'otp-vault', wantsRemember()); // 새 salt로 다시 암호화
       markOwn(env); await storage.set('vault', env); session.key = key; session.kdf = env.kdf;
       await forget(); await remember();
+      let cloudNote = '';
+      if (settings.cloudEnabled) { // 클라우드 보관소도 새 비밀번호로 교체. 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력한다
+        try { await replaceRemote(session, makeProvider(false)); settings.cloudLastSync = Date.now(); } catch { settings.cloudReplacePending = true; cloudNote = ' 클라우드 보관소는 아직 교체하지 못했습니다. 설정에서 "지금 동기화"를 눌러 마무리하세요.'; }
+        await saveSettings();
+      }
       cur.value = n1.value = n2.value = '';
-      report(pwOut, true, '비밀번호를 바꿨습니다', '이전에 만든 백업 파일은 이전 비밀번호로 암호화되어 있으니 새 백업을 만들어 두세요.');
+      report(pwOut, true, '비밀번호를 바꿨습니다', '이전에 만든 백업 파일은 이전 비밀번호로 암호화되어 있으니 새 백업을 만들어 두세요.' + (settings.cloudEnabled && !cloudNote ? ' 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다.' : '') + cloudNote);
     } catch (e) { report(pwOut, false, '비밀번호를 바꾸지 못했습니다', e.message); }
     pwBtn.disabled = false;
   } }, '비밀번호 변경');
@@ -718,7 +889,8 @@ function viewSettings(section = 'general') {
         card('잠금', field('자동 잠금 (관리 페이지에서 조작이 없을 때)', lockSel), field('잠금 해제 유지 (이 PC에서 비밀번호 입력 줄이기)', keepSel),
           h('p', { class: 'hint' }, '켜면 비밀번호를 한 번 입력한 뒤 정한 기간 동안 팝업을 열 때 다시 묻지 않습니다. "브라우저를 끌 때까지"는 암호 키를 디스크가 아닌 브라우저 메모리에만 두며 브라우저를 끄면 사라집니다. 1시간~30일은 브라우저를 껐다 켜도 기간이 유지되도록 암호 키를 이 PC의 브라우저 저장소(디스크)에 저장하므로, 그 기간에는 PC나 브라우저 프로필 파일을 가져간 사람이 비밀번호 없이 OTP를 열 수 있습니다. 기간을 정하면 자동 잠금은 적용되지 않으며, 잠금 버튼을 누르거나 기간이 끝나면 저장된 키가 지워집니다. 자리를 비울 때는 Win+L로 PC를 잠그세요. 공용 PC에서는 끄세요.')),
         card('화면·목록·알림', field('화면 테마', themeSel), field('목록 정렬', sortSel), field('백업 알림 (아직 백업하지 않은 변경이 있을 때)', remSel),
-          h('p', { class: 'hint' }, `${lastBackup} · 암호화 방식: ${session.kdf.name}`)))),
+          h('p', { class: 'hint' }, `${lastBackup} · 암호화 방식: ${session.kdf.name}`)),
+        cloudCard())),
     backup: () => frame('backup', head('백업·복원', `${lastBackup} · 현재 계정 ${session.accounts.length}개`),
       h('div', { class: 'cards' },
         card('백업 내보내기', h('div', { class: 'warn' }, '확장프로그램을 삭제하거나 브라우저 프로필·PC를 초기화하면 보관소가 사라집니다. 백업 파일을 별도 장소에 보관하세요. 다른 브라우저(Chrome ↔ Edge ↔ Firefox)로 옮길 때도 이 파일을 쓰며, 같은 마스터 비밀번호로 복원합니다.'), exportBtn, expOut),
@@ -728,7 +900,7 @@ function viewSettings(section = 'general') {
       h('div', { class: 'cards' },
         card('마스터 비밀번호 변경', field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut),
         card('보안 안내', h('h3', {}, '지켜 주는 것'),
-          bullets(['서버·계정 없이 이 브라우저 안에만 저장', '마스터 비밀번호로 암호화 (Argon2id + AES-256-GCM)', '어떤 데이터도 외부로 전송하지 않음']),
+          bullets(['서버·계정 없이 이 브라우저 안에만 저장', '마스터 비밀번호로 암호화 (Argon2id + AES-256-GCM)', '클라우드 동기화를 켜지 않는 한 어떤 데이터도 외부로 전송하지 않음 (켜면 암호화된 보관소만 내 구글 드라이브로)']),
           h('h3', {}, '막을 수 없는 것'),
           bullets(['PC의 악성코드·키로거, 브라우저 자체 침해', '잠금이 풀려 있는 동안의 메모리 접근, 클립보드 감시', '가짜 사이트에 번호를 입력하게 만드는 실시간 피싱 (서비스가 지원하면 Passkey도 함께 쓰세요)', '마스터 비밀번호 분실: 복구할 방법이 없으니 백업과 함께 안전한 곳에 적어 두세요'])))),
     diag: () => frame('diag', head('자가 진단', '이 브라우저에서 핵심 기능(암호화·OTP 계산·저장소·QR 판독 등)이 실제로 동작하는지 확인합니다. 계정 데이터는 건드리지 않습니다.'),
@@ -738,4 +910,5 @@ function viewSettings(section = 'general') {
 }
 
 if (mode === 'page') onSessionChange((ch) => { if (ch[PENDING_KEY] && ch[PENDING_KEY].newValue && session) handlePendingQr(); });
+if (mode === 'page') setInterval(() => { if (session && settings.cloudEnabled) syncNow(); }, 5 * 60 * 1000);
 start();

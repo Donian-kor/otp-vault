@@ -31,3 +31,18 @@ export const onSessionChange = (cb) => {
 export const onVaultChange = (cb) => {
   if (api.storage.onChanged) api.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.vault) cb(changes.vault); });
 };
+
+// ---------- 클라우드 동기화(구글 드라이브) ----------
+// identity·구글 API 접근은 선택 권한이라 설치할 때는 요청하지 않고, 사용자가 동기화를 켤 때만 요청한다.
+export const CLOUD_PERMS = { permissions: ['identity'], origins: ['https://www.googleapis.com/*'] };
+export const cloudPermission = {
+  available: !!api.permissions,
+  has: () => api.permissions.contains(CLOUD_PERMS),
+  request: () => api.permissions.request(CLOUD_PERMS), // 사용자가 버튼을 누른 직후에만 호출할 수 있다
+  remove: () => api.permissions.remove(CLOUD_PERMS),
+};
+export const extensionId = () => api.runtime.id;
+export const launchAuth = (url, interactive) => {
+  if (!api.identity || !api.identity.launchWebAuthFlow) throw new Error('이 브라우저 창에서는 로그인 기능을 아직 쓸 수 없습니다. 권한을 허용한 뒤 이 페이지를 새로고침(F5)하고 다시 눌러 주세요.');
+  return api.identity.launchWebAuthFlow({ url, interactive });
+};
