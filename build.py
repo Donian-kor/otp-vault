@@ -1,10 +1,17 @@
-"""빌드: extension/ 를 브라우저별 폴더(dist/)로 복사하고 zip을 만든다. 외부 패키지 필요 없음."""
-import json, shutil, struct, zlib, zipfile
+"""빌드: 루트의 확장 파일들을 브라우저별 폴더(dist/)로 복사하고 zip을 만든다. 외부 패키지 필요 없음."""
+import copy, json, shutil, struct, zlib, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-SRC, DIST = ROOT / "extension", ROOT / "dist"
-TARGETS = {"chrome-edge": "manifest.chrome.json", "firefox": "manifest.firefox.json"}
+DIST = ROOT / "dist"
+FILES = [
+    "app.js", "background.js", "logo.js", "manage.html", "popup.html", "qrscan.js", "style.css",
+    "content/qr-select.js", "platform/api.js",
+    "core/account.js", "core/argon2.js", "core/base32.js", "core/cloud.js", "core/config.js",
+    "core/crypto.js", "core/diagnostics.js", "core/gdrive.js", "core/migration.js", "core/qr.js",
+    "core/screenqr.js", "core/sync.js", "core/totp.js", "core/uri.js",
+    "icons/icon16.png", "icons/icon32.png", "icons/icon48.png", "icons/icon128.png",
+]
 
 def png(n):
     rows = []
@@ -25,16 +32,26 @@ def png(n):
     def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b"")
 
-(SRC / "icons").mkdir(exist_ok=True)
+(ROOT / "icons").mkdir(exist_ok=True)
 for n in (16, 32, 48, 128):  # 실제 아이콘(tools/make_icons.py로 생성)이 없을 때만 임시 아이콘을 만든다
-    f = SRC / "icons" / f"icon{n}.png"
+    f = ROOT / "icons" / f"icon{n}.png"
     if not f.exists(): f.write_bytes(png(n))
 
+chrome = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+firefox = copy.deepcopy(chrome)
+firefox["background"] = {"scripts": ["background.js"], "type": "module"}
+firefox["browser_specific_settings"] = {"gecko": {
+    "id": "otp-vault@local.example", "strict_min_version": "140.0",
+    "data_collection_permissions": {"required": ["none"]}}}
+TARGETS = {"chrome-edge": chrome, "firefox": firefox}
+
 shutil.rmtree(DIST, ignore_errors=True)
-for name, manifest in TARGETS.items():
+for name, data in TARGETS.items():
     out = DIST / name
-    shutil.copytree(SRC, out)
-    data = json.loads((ROOT / "manifests" / manifest).read_text(encoding="utf-8"))
+    for rel in FILES:
+        dst = out / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / rel, dst)
     (out / "manifest.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     with zipfile.ZipFile(DIST / f"otp-vault-{name}-{data['version']}.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(out.rglob("*")):

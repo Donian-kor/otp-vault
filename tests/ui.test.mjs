@@ -1,8 +1,8 @@
 // 가짜 DOM + 가짜 chrome.storage 로 화면 로직(app.js)을 끝까지 실행해 보는 시험. 실제 브라우저 시험을 대체하지는 않는다.
 import assert from 'node:assert/strict';
-import { totp } from '../extension/core/totp.js';
-import { decodeBase32 } from '../extension/core/base32.js';
-import { createVault, seal, kdfDefaults, KDF_PBKDF2 } from '../extension/core/crypto.js';
+import { totp } from '../core/totp.js';
+import { decodeBase32 } from '../core/base32.js';
+import { createVault, seal, kdfDefaults, KDF_PBKDF2 } from '../core/crypto.js';
 import { migrationUri } from './pb.mjs';
 kdfDefaults.memoryKiB = 64; // 시험 속도용 (앱과 같은 모듈을 쓰므로 앱에도 적용됨)
 
@@ -103,7 +103,7 @@ const validCodes = async (secret, o = {}) => { const n = Math.floor(Date.now() /
 
 console.log('팝업 화면');
 app = setupDom('popup');
-await import('../extension/app.js?popup');
+await import('../app.js?popup');
 await until(() => btn('보관소 만들기'), '생성 화면');
 await t('처음 실행: 생성 화면과 경고 문구', () => { assert.match(text(), /복구할 수 없습니다/); });
 await t('짧은 비밀번호 / 불일치 거부', async () => {
@@ -173,7 +173,7 @@ await t('팝업에는 파일 선택(QR·백업)이 없음', () => { clickAdd(); 
 
 console.log('관리 페이지 (같은 저장소)');
 app = setupDom('page');
-await import('../extension/app.js?page');
+await import('../app.js?page');
 await until(() => btn('잠금 해제'), '페이지 잠금 화면');
 await t('잠금 해제 + QR 파일 입력 표시', async () => {
   input('마스터 비밀번호').value = PW; click('잠금 해제'); await until(() => atList(), '목록');
@@ -235,7 +235,7 @@ await t('로고: 생성/잠금/목록 화면 제목에 아이콘 이미지', asy
   navGo('계정'); const img = all(app, (n) => n.tag === 'img')[0]; assert.ok(img && img.attrs.src.startsWith('data:image/png;base64,') && img.attrs.alt === 'OTP Vault');
 });
 await t('백업 → 다른 브라우저(빈 저장소)에 복원', async () => {
-  store = {}; app = setupDom('page'); await import('../extension/app.js?page2');
+  store = {}; app = setupDom('page'); await import('../app.js?page2');
   await until(() => btn('백업으로 복원'), '생성/복원 화면');
   input('백업 파일').files = [{ size: backupText.length, text: async () => backupText }]; input('백업 비밀번호').value = 'wrong password!!';
   click('백업으로 복원'); await until(() => ov().length === 1, '복원 실패 알림');
@@ -256,7 +256,7 @@ await t('비밀번호를 잊었을 때: 확인 문구 없으면 삭제 거부, �
 
 
 console.log('잠금 해제 유지');
-const open = async (mode, tag) => { app = setupDom(mode); await import(`../extension/app.js?${tag}`); await sleep(30); };
+const open = async (mode, tag) => { app = setupDom(mode); await import(`../app.js?${tag}`); await sleep(30); };
 await t('기본값(끔): 해제 키를 어디에도 저장하지 않음', async () => {
   await until(() => btn('보관소 만들기'), '생성 화면');
   input('마스터 비밀번호').value = PW; input('비밀번호 확인').value = PW; click('보관소 만들기'); await until(() => atList(), '목록');
@@ -300,8 +300,8 @@ await t('보관소와 맞지 않는 salt / 엉뚱한 키는 거부하고 지움'
   input('마스터 비밀번호').value = PW; click('잠금 해제'); await until(() => atList(), '목록');
   const good = structuredClone(store.unlock);
   store.unlock = { ...good, salt: 'AAAAAAAAAAAAAAAAAAAAAA==' }; await open('popup', 'k7'); await until(() => btn('잠금 해제'), 'salt 불일치'); assert.deepEqual(sstore, {}); assert.ok(!('unlock' in store));
-  const other = await (await import('../extension/core/crypto.js')).createVault('another password!!', { accounts: [] }, 'otp-vault', true);
-  store.unlock = { ...good, jwk: await (await import('../extension/core/crypto.js')).exportKey(other.key) };
+  const other = await (await import('../core/crypto.js')).createVault('another password!!', { accounts: [] }, 'otp-vault', true);
+  store.unlock = { ...good, jwk: await (await import('../core/crypto.js')).exportKey(other.key) };
   await open('popup', 'k8'); await until(() => btn('잠금 해제'), '엉뚱한 키'); assert.deepEqual(sstore, {}); assert.ok(!('unlock' in store));
 });
 await t('다시 "끄기"로 바꾸면 즉시 지워지고 이후 저장 안 함', async () => {

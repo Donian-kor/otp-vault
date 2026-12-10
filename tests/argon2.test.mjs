@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { argon2id, blake2b } from '../extension/core/argon2.js';
+import { argon2id, blake2b } from '../core/argon2.js';
 const v = JSON.parse(fs.readFileSync(new URL('argon2_vectors.json', import.meta.url), 'utf-8'));
 const hex = (u) => Buffer.from(u).toString('hex'), bytes = (h) => Uint8Array.from(Buffer.from(h, 'hex'));
 let pass = 0, fail = 0;

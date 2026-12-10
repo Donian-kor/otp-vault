@@ -1,7 +1,7 @@
 # 제3자 고지 (Third-Party Notices)
 
 ## 1. 배포물에 포함된 외부 코드
-**없음.** `extension/` 폴더(= 설치되는 확장프로그램)에는 npm 패키지, 외부 라이브러리, 외부 글꼴·이미지가 전혀 들어 있지 않습니다. 모든 코드는 이 프로젝트에서 직접 작성했습니다.
+**없음.** 이 저장소 루트의 확장프로그램 파일에는 npm 패키지, 외부 라이브러리, 외부 글꼴·이미지가 전혀 들어 있지 않습니다. 모든 코드는 이 프로젝트에서 직접 작성했습니다.
 
 ## 2. 구현할 때 참고한 규격과 공개 구현 (코드를 그대로 가져오지는 않음)
 | 자료 | 어디에 참고했나 | 라이선스·지위 |
@@ -57,4 +57,4 @@ subject to the following conditions:
 Google, Google Authenticator는 Google LLC의 상표입니다. Microsoft, Microsoft Authenticator는 Microsoft Corporation의 상표입니다. QR Code는 DENSO WAVE INCORPORATED의 등록상표입니다. Chrome, Edge, Firefox, Safari 등 제품명은 각 소유자의 상표입니다. 이 프로젝트는 위 회사들과 제휴·후원·보증 관계가 없으며, 이름은 호환성을 설명하려는 목적으로만 사용합니다.
 
 ## 6. 아이콘
-`assets/icon-source.png`, `assets/icon-source-transparent.png`, `extension/icons/*.png`는 프로젝트 소유자가 제공한 이미지에서 만든 것입니다(크기 조정과 바깥 배경 투명 처리만 했고 디자인은 바꾸지 않았습니다). 이 이미지의 저작권과 이용 조건(예: 생성 도구의 약관)은 제공자가 확인해야 하며, 이 프로젝트의 MIT 라이선스가 이 이미지에까지 적용되는지는 소유자가 결정합니다.
+`assets/icon-source.png`, `assets/icon-source-transparent.png`, `icons/*.png`는 프로젝트 소유자가 제공한 이미지에서 만든 것입니다(크기 조정과 바깥 배경 투명 처리만 했고 디자인은 바꾸지 않았습니다). 이 이미지의 저작권과 이용 조건(예: 생성 도구의 약관)은 제공자가 확인해야 하며, 이 프로젝트의 MIT 라이선스가 이 이미지에까지 적용되는지는 소유자가 결정합니다.

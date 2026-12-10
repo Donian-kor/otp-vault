@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { decodeQR, dataCodewords, formatBits } from '../extension/core/qr.js';
+import { decodeQR, dataCodewords, formatBits } from '../core/qr.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, extra = '') => { c ? pass++ : fail++; if (!c) console.log('  FAIL', n, extra); };

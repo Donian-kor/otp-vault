@@ -1,4 +1,4 @@
-"""아이콘 생성기: assets/icon-source.png -> extension/icons/icon{16,32,48,128}.png (Pillow 필요).
+"""아이콘 생성기: assets/icon-source.png -> icons/icon{16,32,48,128}.png (Pillow 필요).
 원본은 바깥 배경이 검정(투명 아님)이라, 가장자리에서 이어진 검정 영역만 투명하게 바꾼다."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
@@ -31,13 +31,13 @@ out = rgb.convert("RGBA"); out.putalpha(alpha)
 out.save(ROOT / "assets" / "icon-source-transparent.png", optimize=True)
 
 # 3) 크기별 아이콘
-dst = ROOT / "extension" / "icons"; dst.mkdir(parents=True, exist_ok=True)
+dst = ROOT / "icons"; dst.mkdir(parents=True, exist_ok=True)
 for n in (16, 32, 48, 128):
     out.resize((n, n), Image.LANCZOS).save(dst / f"icon{n}.png", optimize=True)
 # 화면 제목용 내장 로고(파일 경로에 의존하지 않도록 데이터 주소로 포함)
 import base64, io
 buf = io.BytesIO(); out.resize((48, 48), Image.LANCZOS).save(buf, "PNG", optimize=True)
-(ROOT / "extension" / "logo.js").write_text(
+(ROOT / "logo.js").write_text(
     "// 자동 생성 파일(tools/make_icons.py): 화면 제목 옆 로고. 파일 경로 없이도 표시되도록 PNG를 그대로 내장했다.\n"
     "export const LOGO = 'data:image/png;base64," + base64.b64encode(buf.getvalue()).decode() + "';\n", encoding="utf-8")
 print("완료:", [f"icon{n}.png" for n in (16, 32, 48, 128)], "+ logo.js")

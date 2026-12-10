@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { createRegionHandler, mapRect, padFor, validRegion, dataUrlBytes, MSG, PENDING_KEY, SCALES } from '../extension/core/screenqr.js';
-import { decodeQR } from '../extension/core/qr.js';
+import { createRegionHandler, mapRect, padFor, validRegion, dataUrlBytes, MSG, PENDING_KEY, SCALES } from '../core/screenqr.js';
+import { decodeQR } from '../core/qr.js';
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => { try { await fn(); pass++; console.log('  ok  ', name); } catch (e) { fail++; console.log('  FAIL', name, '\n      ', e.message); } };
@@ -128,7 +128,7 @@ function page({ send = async () => ({ ok: true }) } = {}) {
     addEventListener: (tp, f) => { if (tp === 'keydown') keys.push(f); }, removeEventListener: (tp, f) => { const i = keys.indexOf(f); if (i >= 0) keys.splice(i, 1); },
     chrome: { runtime: { sendMessage: async (m) => { sent.push({ m, overlays: doc.documentElement.children.length }); return send(m); } } } });
   const ctx = vm.createContext(win); win.globalThis = win;
-  const code = fs.readFileSync(new URL('../extension/content/qr-select.js', import.meta.url), 'utf-8');
+  const code = fs.readFileSync(new URL('../content/qr-select.js', import.meta.url), 'utf-8');
   const run = () => vm.runInContext(code, ctx);
   const overlay = () => doc.documentElement.children.filter((c) => c.shadow && c.shadow.children.length === 2)[0];
   const layer = () => overlay().shadow.children[0], hint = () => overlay().shadow.children[1];
@@ -170,7 +170,7 @@ await t('이미 주입된 페이지에 다시 주입해도 드래그 화면은 �
   const p = page(); p.run(); p.run(); assert.equal(p.doc.documentElement.children.filter((c) => c.shadow).length, 1);
 });
 await t('내용 스크립트는 페이지 내용을 읽거나 외부로 보내는 코드가 없음', () => {
-  const code = fs.readFileSync(new URL('../extension/content/qr-select.js', import.meta.url), 'utf-8');
+  const code = fs.readFileSync(new URL('../content/qr-select.js', import.meta.url), 'utf-8');
   for (const bad of ['fetch(', 'XMLHttpRequest', 'innerHTML', 'eval(', 'localStorage', 'document.cookie', 'getSelection', 'querySelector']) assert.ok(!code.includes(bad), bad);
 });
 

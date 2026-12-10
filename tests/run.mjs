@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { decodeBase32 } from '../extension/core/base32.js';
-import { hotp, totp, formatCode } from '../extension/core/totp.js';
-import { normalizeAccount } from '../extension/core/account.js';
-import { parseOtpauth } from '../extension/core/uri.js';
-import { parseMigration, encodeBase32 } from '../extension/core/migration.js';
+import { decodeBase32 } from '../core/base32.js';
+import { hotp, totp, formatCode } from '../core/totp.js';
+import { normalizeAccount } from '../core/account.js';
+import { parseOtpauth } from '../core/uri.js';
+import { parseMigration, encodeBase32 } from '../core/migration.js';
 import { migrationUri } from './pb.mjs';
-import { createVault, openVault, openWithKey, exportKey, importKey, seal, b64, unb64, kdfDefaults, KDF_PBKDF2, KDF_ARGON2 } from '../extension/core/crypto.js';
+import { createVault, openVault, openWithKey, exportKey, importKey, seal, b64, unb64, kdfDefaults, KDF_PBKDF2, KDF_ARGON2 } from '../core/crypto.js';
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
