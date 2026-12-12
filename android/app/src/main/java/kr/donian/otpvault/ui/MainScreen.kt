@@ -327,6 +327,10 @@ fun SettingsTab(vm: AppViewModel) {
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
             }
+            Text("왜 마스터 비밀번호가 중요한가요?", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+            Hint("보관소는 마스터 비밀번호로 만든 키로 암호화됩니다. 개발자도 이 비밀번호를 모르고, 서버에도 저장되지 않습니다.")
+            Hint("구글 로그인은 암호화된 파일을 옮길 뿐 열쇠가 아닙니다. 구글 계정으로 로그인해도 비밀번호 없이는 보관소를 열 수 없고, 구글 계정이 털려도 비밀번호 없이는 OTP를 볼 수 없습니다.")
+            Hint("비밀번호를 잃으면 복구할 방법이 없습니다. 그래서 안전한 곳에 따로 기록해 두는 것이 중요합니다.")
             Hint("화면 캡처와 최근 앱 미리보기에는 OTP 번호가 보이지 않게 막아 두었습니다. 복사한 번호는 30초 뒤 클립보드에서 지워집니다.")
         }
         Section("정보") {
