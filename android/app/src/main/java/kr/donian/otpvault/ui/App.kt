@@ -53,6 +53,7 @@ fun OtpApp(vm: AppViewModel) {
             }
         }
         if (vm.pendingBackupText != null) BackupPasswordDialog(vm)
+        if (vm.showBackupPrompt) BackupPromptDialog(vm)
     }
 }
 
@@ -116,5 +117,17 @@ fun BackupPasswordDialog(vm: AppViewModel) {
         },
         confirmButton = { TextButton({ vm.confirmBackup(pw, replace) }) { Text("확인") } },
         dismissButton = { TextButton({ vm.cancelBackup() }) { Text("취소") } },
+    )
+}
+
+// 비밀번호를 바꾼 직후 백업을 권하는 창
+@Composable
+fun BackupPromptDialog(vm: AppViewModel) {
+    AlertDialog(
+        onDismissRequest = { vm.showBackupPrompt = false },
+        title = { Text("백업을 만드세요") },
+        text = { Text("비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 기존 백업은 바뀐 비밀번호로 불러올 수 없습니다. 지금 백업하면 안전한 곳에 보관할 수 있습니다.") },
+        confirmButton = { TextButton({ vm.showBackupPrompt = false; vm.exportBackup() }) { Text("백업 확인") } },
+        dismissButton = { TextButton({ vm.showBackupPrompt = false }) { Text("나중에") } },
     )
 }

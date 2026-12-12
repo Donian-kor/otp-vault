@@ -36,6 +36,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var cloudMessage by mutableStateOf("")
     var cloudCheckText by mutableStateOf("")
     var pendingBackupText by mutableStateOf<String?>(null)  // 선택한 백업 파일 내용 (비밀번호 입력을 기다리는 중)
+    var showBackupPrompt by mutableStateOf(false)            // 비밀번호 변경 직후 백업 확인 모달 표시 여부
     var pendingBackupForRestore by mutableStateOf(false)    // true: 새 보관소 복원, false: 현재 보관소에 가져오기
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
@@ -185,8 +186,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 settingsChanged()
                 cloudNote = if (ok) " 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다." else " 클라우드 보관소는 아직 교체하지 못했습니다. 클라우드 연결 화면에서 \"지금 동기화\"를 눌러 마무리하세요."
             }
-            settingsChanged() // 백업 필요 배너가 바로 보이게 한다. 실제 백업은 배너의 백업 확인을 눌렀을 때만 시작한다
+            settingsChanged()
             say("비밀번호를 바꿨습니다." + cloudNote); onDone()
+            showBackupPrompt = true // 변경 완료 후 백업 확인 모달을 띄운다
         }
     }
     fun deleteVault() = task {
