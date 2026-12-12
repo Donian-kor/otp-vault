@@ -176,7 +176,8 @@ body[data-mode=page]{font-size:15px}
 .side .ib:hover{background:var(--side-hover);color:var(--side-on)}
 
 .main{display:flex;flex-direction:column;padding:40px clamp(20px,4vw,56px) 72px;width:100%;max-width:1240px}
-.foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 4px 4px;font-size:12px;color:var(--muted)}
+.foot{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 24px;font-size:12px;color:var(--muted);background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(6px);border-top:1px solid var(--line)}
+.shell .foot{left:96px}
 .foot a{color:inherit;text-decoration:none}
 .foot a:hover{text-decoration:underline}
 .pagehead{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:28px}
@@ -251,5 +252,6 @@ a.linkbtn:hover{background:var(--tint-hover)}
   .cards,.add-grid{grid-template-columns:1fr}
   .ph-actions,.ph-actions .searchbar{width:100%}
   .main{padding:24px 16px 56px}
+  .shell .foot{left:0}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
