@@ -31,13 +31,14 @@ class AppEngine(private val files: VaultFileStore, private val settingsStore: Se
     fun saveSettings() = settingsStore.save(settings)
 
     private fun need(): Session = session ?: throw VaultException("보관소가 잠겨 있습니다.")
+    private fun clearSession() { session?.key?.fill(0); session = null } // 잠금·교체 시 메모리 속 키를 지운다
     private fun persist(s: Session) { s.data.deleted = Sync.pruneDeleted(s.data.deleted, clock()); files.write(s.seal().toJson()); rev++ }
 
     // ---------- 만들기 · 잠금 · 잠금 해제 ----------
     @Synchronized fun createVault(password: String, data: VaultData = VaultData(ArrayList(), ArrayList())) {
         if (password.length < 10) throw VaultException("마스터 비밀번호는 10자 이상이어야 합니다.")
         val (env, key) = Crypto.createVault(password, data.toPayload())
-        files.write(env.toJson()); session = Session(key, env.kdf, data)
+        files.write(env.toJson()); clearSession(); session = Session(key, env.kdf, data)
     }
 
     @Synchronized fun unlock(password: String) {
@@ -45,34 +46,32 @@ class AppEngine(private val files: VaultFileStore, private val settingsStore: Se
         val (payload, key) = Crypto.openWithPassword(env, password)
         val data = Sync.adopt(payload)
         if (env.kdf.name != Crypto.KDF_ARGON2) { // 이전 방식 보관소는 같은 비밀번호로 Argon2id 로 자동 업그레이드
-            val (env2, key2) = Crypto.createVault(password, data.toPayload()); files.write(env2.toJson()); session = Session(key2, env2.kdf, data)
-        } else session = Session(key, env.kdf, data)
+            val (env2, key2) = Crypto.createVault(password, data.toPayload()); files.write(env2.toJson()); clearSession(); session = Session(key2, env2.kdf, data)
+        } else { clearSession(); session = Session(key, env.kdf, data) }
     }
 
     // 지문 인증으로 꺼낸 암호 키로 연다. (비밀번호 없이)
     @Synchronized fun unlockWithKey(key: ByteArray) {
         val env = Crypto.parseEnvelopeText(files.read() ?: throw VaultException("보관소가 없습니다."))
-        session = Session(key, env.kdf, Sync.adopt(Crypto.openWithKey(env, key)))
+        val data = Sync.adopt(Crypto.openWithKey(env, key))
+        clearSession(); session = Session(key, env.kdf, data)
     }
 
-    @Synchronized fun lock() { session = null }
+    @Synchronized fun lock() { clearSession() }
     @Synchronized fun saltOfVault(): String? = files.read()?.let { try { Crypto.parseEnvelopeText(it).kdf.salt } catch (e: VaultException) { null } }
     @Synchronized fun currentKey(): ByteArray = need().key.copyOf()
 
-    @Synchronized fun deleteVault() { files.delete(); session = null; settings.cloudEnabled = false; settings.cloudLastSync = 0; settings.cloudReplacePending = false; saveSettings() }
+    @Synchronized fun deleteVault() { files.delete(); clearSession(); settings.cloudEnabled = false; settings.cloudLastSync = 0; settings.cloudReplacePending = false; saveSettings() }
 
     @Synchronized fun changePassword(current: String, new: String) {
         val s = need()
         Crypto.openWithPassword(Crypto.parseEnvelopeText(files.read()!!), current) // 현재 비밀번호 확인
         if (new.length < 10) throw VaultException("새 마스터 비밀번호는 10자 이상이어야 합니다.")
         val (env, key) = Crypto.createVault(new, s.data.toPayload())
-        s.key = key; s.kdf = env.kdf; files.write(env.toJson()) // 새 salt 로 다시 암호화
+        s.key.fill(0); s.key = key; s.kdf = env.kdf; files.write(env.toJson()) // 새 salt 로 다시 암호화
     }
 
     // ---------- 계정 ----------
-    // 목록: 즐겨찾기 먼저, 이름순. 화면이 마음대로 읽을 수 있게 복사본을 준다.
-    @Synchronized fun accounts(): List<Rec> = VaultOps.sorted(need()).map { LinkedHashMap(it) }
-
     @Synchronized fun rows(): List<CodeRow> {
         val nowSec = clock() / 1000
         return VaultOps.sorted(need()).map { a ->
@@ -167,7 +166,7 @@ class AppEngine(private val files: VaultFileStore, private val settingsStore: Se
         if (ad.changedRemote) provider.write(ad.env, remote) // 올리는 데 실패하면 이 기기는 아직 바꾸지 않는다
         synchronized(this) {
             if (session != null && rev != startRev) throw VaultException("동기화하는 사이 계정이 바뀌었습니다. 다시 시도해 주세요.")
-            files.write(ad.env.toJson()); session = ad.session; rev++
+            files.write(ad.env.toJson()); clearSession(); session = ad.session; rev++
             settings.cloudEnabled = true; settings.cloudLastSync = clock(); settings.cloudReplacePending = false; saveSettings()
         }
     }
@@ -175,7 +174,7 @@ class AppEngine(private val files: VaultFileStore, private val settingsStore: Se
     // 새 기기에서 클라우드 보관소 가져오기 (보관소가 아직 없을 때)
     fun cloudRestoreNew(provider: CloudProvider, password: String) {
         val remote = provider.read() ?: throw CloudError("EMPTY", "이 구글 계정의 드라이브에 동기화된 보관소가 없습니다. 먼저 다른 기기에서 클라우드 연결을 켜 주세요.")
-        synchronized(this) { session = null }
+        synchronized(this) { clearSession() }
         cloudAdopt(remote, password, provider)
     }
 
