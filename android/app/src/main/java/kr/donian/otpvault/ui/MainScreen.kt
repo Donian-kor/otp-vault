@@ -321,7 +321,7 @@ fun SettingsTab(vm: AppViewModel) {
             Hint("화면 캡처와 최근 앱 미리보기에는 OTP 번호가 보이지 않게 막아 두었습니다. 복사한 번호는 30초 뒤 클립보드에서 지워집니다.")
         }
         Section("정보") {
-            Hint("OTP Vault 0.1.0 · MIT 라이선스 · 외부 서버 없음: 클라우드 연결을 켜지 않는 한 어떤 데이터도 인터넷으로 보내지 않습니다. (켜면 암호화된 보관소만 내 구글 드라이브로)")
+            Hint("OTP Vault 0.12.1 · MIT 라이선스 · 외부 서버 없음: 클라우드 연결을 켜지 않는 한 어떤 데이터도 인터넷으로 보내지 않습니다. (켜면 암호화된 보관소만 내 구글 드라이브로)")
         }
     }
     if (showPw) ChangePasswordDialog(vm) { showPw = false }
