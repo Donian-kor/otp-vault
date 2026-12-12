@@ -31,7 +31,6 @@ object Crypto {
     const val CIPHER_NAME = "AES-256-GCM"
     const val FORMAT = "otp-vault"
     const val FORMAT_VERSION = 2
-    const val PBKDF2_ITERATIONS = 600000
     private const val KDF_MEMORY_KIB = 19456 // OWASP 권고 최소 구성(m=19 MiB, t=2, p=1)
     private const val KDF_ITERATIONS = 2
     private const val BAD_FILE = "지원하지 않거나 손상된 파일입니다."

@@ -44,7 +44,7 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable (
 fun Hint(text: String) { Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 @Composable
-fun Field(value: String, onChange: (String) -> Unit, label: String, password: Boolean = false, modifier: Modifier = Modifier, singleLine: Boolean = true, placeholder: String? = null, noSpaces: Boolean = false) {
+fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, password: Boolean = false, singleLine: Boolean = true, placeholder: String? = null, noSpaces: Boolean = false) {
     val ph: (@Composable () -> Unit)? = if (placeholder == null) null else { { Text(placeholder) } }
     var showPassword by remember { mutableStateOf(false) }
     OutlinedTextField(

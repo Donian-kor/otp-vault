@@ -83,8 +83,8 @@ fun MainScreen(vm: AppViewModel) {
 @Composable
 fun AccountsTab(vm: AppViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
-    var editing by remember { mutableStateOf<Rec?>(null) }
-    var deleting by remember { mutableStateOf<Rec?>(null) }
+    var editing by remember { mutableStateOf<Map<String, Any?>?>(null) }
+    var deleting by remember { mutableStateOf<Map<String, Any?>?>(null) }
     val list = vm.rows.filter { query.isBlank() || (it.rec.str("issuer") + " " + it.rec.str("label")).contains(query.trim(), ignoreCase = true) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -154,7 +154,7 @@ fun AccountCard(row: CodeRow, vm: AppViewModel, onEdit: () -> Unit, onDelete: ()
 }
 
 @Composable
-fun EditDialog(rec: Rec, vm: AppViewModel, onClose: () -> Unit) {
+fun EditDialog(rec: Map<String, Any?>, vm: AppViewModel, onClose: () -> Unit) {
     var issuer by remember { mutableStateOf(rec.str("issuer")) }
     var label by remember { mutableStateOf(rec.str("label")) }
     var counter by remember { mutableStateOf(rec.long("counter").toString()) }
