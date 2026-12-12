@@ -948,7 +948,7 @@ function viewSettings(section = 'general') {
           field('백업 파일', file), field('백업 비밀번호', bpw), field('같은 서비스·계정 이름이 있을 때', policy), importBtn, impOut))),
     security: () => frame('security', head('보안', '마스터 비밀번호를 바꾸고, 이 프로그램이 지켜 주는 것과 못 막는 것을 확인합니다.'),
       h('div', { class: 'cards' },
-        card('마스터 비밀번호 변경', field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut),
+        card('마스터 비밀번호 변경', settings.cloudEnabled ? h('div', { class: 'warn' }, '중요: 클라우드 보관소의 비밀번호는 마지막으로 비밀번호를 바꾼 기기의 비밀번호와 동일합니다. 지금 바꾸면 클라우드 보관소도 이 비밀번호로 교체되며, 다른 기기는 다음 동기화 때 이 새 비밀번호를 한 번 입력해야 열립니다. 다른 기기에서 쓰는 비밀번호를 모른다면 바꾸지 마세요.') : null, field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut),
         card('보안 안내', h('h3', {}, '지켜 주는 것'),
           bullets(['서버·계정 없이 이 브라우저 안에만 저장', '마스터 비밀번호로 암호화 (Argon2id + AES-256-GCM)', '클라우드 동기화를 켜지 않는 한 어떤 데이터도 외부로 전송하지 않음 (켜면 암호화된 보관소만 내 구글 드라이브로)']),
           h('h3', {}, '막을 수 없는 것'),

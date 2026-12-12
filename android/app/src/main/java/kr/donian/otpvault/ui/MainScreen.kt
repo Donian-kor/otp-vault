@@ -2,7 +2,9 @@ package kr.donian.otpvault.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -335,7 +337,16 @@ fun ChangePasswordDialog(vm: AppViewModel, onClose: () -> Unit) {
         onDismissRequest = onClose, title = { Text("마스터 비밀번호 변경") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Hint("새 비밀번호는 10자 이상이어야 합니다. 클라우드 연결을 켜 두었다면 클라우드 보관소도 새 비밀번호로 바뀌고, 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력합니다.")
+                Hint("새 비밀번호는 10자 이상이어야 합니다.")
+                if (vm.cloudEnabled) {
+                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(12.dp)) {
+                        Text(
+                            "중요: 클라우드 보관소의 비밀번호는 마지막으로 비밀번호를 바꾼 기기의 비밀번호와 동일합니다. 지금 바꾸면 클라우드 보관소도 이 비밀번호로 교체되며, 다른 기기(PC·휴대폰)는 다음 동기화 때 이 새 비밀번호를 한 번 입력해야 열립니다. 다른 기기에서 쓰는 비밀번호를 모른다면 바꾸지 마세요.",
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
                 Field(cur, { cur = it }, "현재 비밀번호", password = true); Field(n1, { n1 = it }, "새 비밀번호", password = true); Field(n2, { n2 = it }, "새 비밀번호 확인", password = true)
             }
         },
