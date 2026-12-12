@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OTP Vault",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "서버 없이 내 브라우저 안에서 OTP(TOTP) 인증번호를 암호화해 보관하고 생성합니다.",
   "permissions": [
     "storage",

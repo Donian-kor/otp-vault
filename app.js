@@ -61,6 +61,7 @@ const ICONS = {
   vpn_key: 'M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
   swap_vert: 'M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z',
   security: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z',
+  cloud: 'M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z',
   task_alt: 'M22 5.18L10.59 16.6l-4.24-4.24 1.41-1.41 2.83 2.83 10-10L22 5.18zM12 20c-4.41 0-8-3.59-8-8s3.59-8 8-8c1.57 0 3.04.46 4.28 1.25l1.45-1.45C16.1 2.67 14.13 2 12 2 6.48 2 2 6.48 2 12s4.48 10 10 10c1.73 0 3.36-.44 4.78-1.22l-1.5-1.5c-1 .46-2.11.72-3.28.72z',
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -79,7 +80,19 @@ function ring() {
   mk('track'); const bar = mk('prog'); bar.style.strokeDashoffset = '0';
   return { svg, bar };
 }
-const field = (label, input) => h('label', { class: 'tf' + (input.type === 'file' ? ' file' : '') }, h('span', {}, label), input);
+const field = (label, input) => {
+  if (input.type !== 'password') return h('label', { class: 'tf' + (input.type === 'file' ? ' file' : '') }, h('span', {}, label), input);
+  const eye = h('button', { class: 'ghost eye', type: 'button', title: '비밀번호 표시', 'aria-label': '비밀번호 표시' }, '표시');
+  eye.addEventListener('click', (e) => {
+    e.preventDefault();
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    eye.textContent = show ? '숨기기' : '표시';
+    eye.title = show ? '비밀번호 숨기기' : '비밀번호 표시';
+    input.focus();
+  });
+  return h('label', { class: 'tf' }, h('span', {}, label), h('div', { class: 'pwrow' }, input, eye));
+};
 const show = (out, text, kind) => out.replaceChildren(msg(text, kind));
 // 실행 중인 버전을 화면에 직접 보여 준다 (확장 관리 화면을 열지 않아도 업데이트가 됐는지 바로 알 수 있게)
 const version = () => { try { return manifest().version; } catch { return ''; } };
@@ -282,7 +295,7 @@ const tokenSource = createTokenSource({ getClientId: clientId, getRedirectUrl: r
 const makeProvider = (interactive) => new DriveProvider({ getToken: () => tokenSource(interactive), onUnauthorized: clearGoogleToken });
 const CLOUD_ERRORS = {
   NO_CLIENT_ID: '구글 클라이언트 ID가 설정되지 않았습니다.',
-  AUTH: '구글 로그인이 필요합니다. 관리 페이지의 설정에서 "지금 동기화"를 눌러 다시 연결하세요.',
+  AUTH: '구글 로그인이 필요합니다. 관리 페이지의 "클라우드 연결" 메뉴에서 "지금 동기화"를 눌러 다시 연결하세요.',
   DENIED: '구글 연결이 허용되지 않았거나 로그인 창이 닫혔습니다.',
   FORBIDDEN: '구글 드라이브가 요청을 거부했습니다. 구글 클라우드의 Drive API 사용 설정과 drive.appdata 권한, 테스트 사용자 등록을 확인하세요.',
   CONFLICT: '다른 기기와 동시에 바뀌었습니다. 잠시 뒤 다시 시도해 주세요.',
@@ -330,72 +343,103 @@ async function adoptRemote(remote, password) {
 }
 
 const CLOUD_STATUS = { idle: '대기 중', syncing: '동기화하는 중...', ok: '동기화됨', 'needs-login': '구글 로그인이 필요합니다', 'other-vault': '클라우드에 다른 보관소가 있습니다', error: '오류' };
-function cloudCard() {
-  const idInput = h('input', { type: 'text', value: settings.googleClientId || '', placeholder: '123456789-abcdef.apps.googleusercontent.com', autocomplete: 'off', spellcheck: 'false' });
-  const ro = (value) => { const i = h('input', { type: 'text', value, readonly: '' }); i.addEventListener('focus', () => i.select()); return i; };
-  const statusEl = h('p', { class: 'hint' }), adoptBox = h('div'), out = h('div');
+
+// 복사 버튼이 붙은 읽기 전용 칸 (눌러서 선택하거나 [복사] 버튼)
+function copyRow(value) {
+  const i = h('input', { type: 'text', value, readonly: '' }); i.addEventListener('focus', () => i.select());
+  const b = h('button', { class: 'ghost', type: 'button' }, '복사');
+  b.addEventListener('click', async (e) => {
+    e.preventDefault();
+    try { await navigator.clipboard.writeText(value); b.textContent = '복사됨 ✓'; } catch { i.select(); b.textContent = '직접 복사하세요'; }
+    setTimeout(() => (b.textContent = '복사'), 1800);
+  });
+  return h('div', { class: 'copyrow' }, i, b);
+}
+const extLink = (href, text) => h('a', { class: 'linkbtn', href, target: '_blank', rel: 'noopener noreferrer' }, text + ' ↗');
+
+// 상태 + 연결하기
+function cloudConnectCard() {
+  const idInput = h('input', { type: 'text', value: settings.googleClientId || '', placeholder: '예: 123456789-abcdef.apps.googleusercontent.com', autocomplete: 'off', spellcheck: 'false' });
+  const statusEl = h('p', { class: 'cloud-status' }), adoptBox = h('div'), out = h('div');
   const connectBtn = h('button', { class: 'primary' }), offBtn = h('button', { class: 'ghost' }, '연결 해제');
+  let adoptPwInput = null;
   const adoptForm = () => {
     const pw = h('input', { type: 'password', autocomplete: 'off' });
+    adoptPwInput = pw;
     const go = h('button', { class: 'primary', onclick: async () => {
       if (!pw.value) return show(out, '클라우드 보관소의 마스터 비밀번호를 입력해 주세요.');
       go.disabled = true; show(out, '합치는 중입니다... (1~2초)', 'ok');
       try { await adoptRemote(cloud.remote, pw.value); show(out, '클라우드 보관소와 합쳤습니다. 이 기기의 마스터 비밀번호가 클라우드 보관소의 비밀번호로 바뀌었습니다.', 'ok'); }
       catch (e) { show(out, e && e.code ? cloudErrText(e) : (e.message || '합치지 못했습니다.')); go.disabled = false; }
     } }, '합치기');
-    return h('div', {}, h('div', { class: 'warn' }, '클라우드에 이미 다른 보관소가 있습니다. 다른 기기에서 새로 만들었거나 마스터 비밀번호를 바꾼 경우입니다. 그 보관소의 마스터 비밀번호를 입력하면 이 기기의 계정을 합치고, 이 기기의 마스터 비밀번호도 그 비밀번호로 바뀝니다.'), field('클라우드 보관소의 마스터 비밀번호', pw), go);
+    return h('div', {}, h('div', { class: 'warn' }, '클라우드에 이미 다른 보관소가 있습니다. 다른 기기에서 새로 만들었거나 마스터 비밀번호를 바꾼 경우예요. 그 보관소의 마스터 비밀번호를 입력하면 이 기기의 계정을 합치고, 이 기기의 마스터 비밀번호도 그 비밀번호로 바뀝니다.'), field('클라우드 보관소의 마스터 비밀번호', pw), go);
   };
   const paint = () => {
     const on = settings.cloudEnabled, last = settings.cloudLastSync ? new Date(settings.cloudLastSync).toLocaleString('ko-KR') : '없음';
-    statusEl.textContent = on ? `상태: ${CLOUD_STATUS[cloud.status] || ''}${cloud.message ? ' — ' + cloud.message : ''} · 마지막 동기화: ${last}` : '상태: 꺼져 있음';
-    connectBtn.textContent = on ? '지금 동기화' : '구글 드라이브 연결'; offBtn.hidden = !on;
+    statusEl.textContent = on ? `상태: ${CLOUD_STATUS[cloud.status] || ''}${cloud.message ? ' — ' + cloud.message : ''} · 마지막 동기화: ${last}` : '상태: 꺼져 있음 (이 브라우저 안에만 저장 중)';
+    statusEl.className = 'cloud-status ' + (!on ? 'off' : cloud.status === 'ok' ? 'good' : ['error', 'needs-login', 'other-vault'].includes(cloud.status) ? 'bad' : '');
+    connectBtn.textContent = on ? (cloud.status === 'other-vault' ? '클라우드 보관소와 합치기' : '지금 동기화') : '구글 드라이브 연결'; offBtn.hidden = !on;
     adoptBox.replaceChildren(...(on && cloud.status === 'other-vault' ? [adoptForm()] : []));
   };
   cloud.paint = paint;
   connectBtn.addEventListener('click', async () => {
     const id = idInput.value.trim(), on = settings.cloudEnabled;
-    if (!id && !DEFAULT_GOOGLE_CLIENT_ID) return show(out, '구글 클라이언트 ID를 먼저 입력해 주세요. (만드는 방법은 README의 "클라우드 동기화" 참고)');
+    if (on && cloud.status === 'other-vault') { adoptBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); if (adoptPwInput) adoptPwInput.focus(); return; }
+    if (!id && !DEFAULT_GOOGLE_CLIENT_ID) return show(out, '클라이언트 ID가 없습니다. 아래 고급 설정을 펼쳐 클라이언트 ID를 입력해 주세요.');
     if (!on) {
       let granted = false;
       try { granted = await cloudPermission.request(); } catch (e) { return show(out, e.message || '권한을 요청하지 못했습니다.'); } // 버튼을 누른 직후에 해야 한다
-      if (!granted) return show(out, '권한을 허용하지 않아 연결하지 못했습니다.');
+      if (!granted) return show(out, '브라우저의 권한 요청을 허용하지 않아 연결하지 못했습니다. 다시 눌러서 "허용"을 선택해 주세요.');
       settings.cloudEnabled = true;
     }
     if (id !== settings.googleClientId) { settings.googleClientId = id; await clearGoogleToken(); }
     await saveSettings(); out.replaceChildren(); paint();
     await syncNow({ interactive: true });
-    if (cloud.status === 'ok') show(out, '동기화했습니다.', 'ok'); else if (cloud.status !== 'other-vault') show(out, cloud.message || '동기화하지 못했습니다.');
+    if (cloud.status === 'ok') show(out, '동기화했습니다.', 'ok'); else if (cloud.status === 'other-vault') show(out, '클라우드에 다른 보관소가 있습니다. 아래 합치기 폼에서 클라우드 보관소의 마스터 비밀번호를 입력해 주세요.'); else show(out, cloud.message || '동기화하지 못했습니다.');
   });
   offBtn.addEventListener('click', async () => {
     settings.cloudEnabled = false; await saveSettings(); await clearGoogleToken();
     try { await cloudPermission.remove(); } catch { /* 무시 */ }
-    setCloud('idle'); show(out, '연결을 해제했습니다. 구글 드라이브의 앱 데이터 파일은 그대로 남아 있습니다.', 'ok');
+    setCloud('idle'); show(out, '연결을 해제했습니다. 구글 드라이브에 올려 둔 파일은 그대로 남아 있습니다.', 'ok');
   });
   paint();
-  return card('클라우드 동기화 (구글 드라이브)',
-    h('p', { class: 'hint' }, '켜면 암호화된 보관소 파일 하나가 내 구글 드라이브의 숨김 앱 전용 폴더에 저장되고, 이 기기와 다른 기기(PC·안드로이드)가 서로 변경 내용을 합칩니다. 마스터 비밀번호와 복호화 키는 올라가지 않으며, 이 프로그램은 그 폴더 밖의 드라이브 파일에는 접근할 수 없습니다(drive.appdata 권한). 구글 계정이 뚫려도 마스터 비밀번호가 방어선이므로 길고 다른 곳에 쓰지 않는 비밀번호를 쓰세요. 동기화를 켜면 구글과 통신하며, 켜는 순간 브라우저가 권한을 한 번 물어봅니다.'),
-    field('구글 클라이언트 ID (웹 애플리케이션)', idInput),
-    field('이 브라우저의 리디렉션 주소 — 구글 클라우드의 클라이언트에 등록하세요', ro(redirectUrl())),
-    statusEl, h('div', { class: 'btns' }, connectBtn, offBtn), out, adoptBox);
+  return card('연결하기',
+    statusEl,
+    DEFAULT_GOOGLE_CLIENT_ID ? null : h('details', { class: 'adv' }, h('summary', {}, '고급 설정: 클라이언트 ID (개발자 배포 시 숨김)'), h('p', { class: 'hint tight' }, '배포 빌드에서는 이 칸이 없습니다. 개인 빌드에서만 입력합니다.'), field('구글 클라이언트 ID', idInput)),
+    h('div', { class: 'btns' }, connectBtn, offBtn), out, adoptBox);
+}
+
+// 이게 뭔가요? (쉬운 설명)
+function cloudAboutCard() {
+  const p = (...k) => h('p', { class: 'hint tight' }, ...k);
+  return card('클라우드 연결이 뭔가요?',
+    p('내 OTP 목록을 ', h('b', {}, '구글 드라이브에 암호로 잠가서'), ' 보관해 두고, PC와 휴대폰이 같은 목록을 쓰게 해 주는 기능이에요.'),
+    p('한쪽에서 계정을 추가하거나 지우면 다른 기기에도 자동으로 반영되고, 컴퓨터를 바꿔도 목록을 쉽게 가져올 수 있어요.'),
+    h('h3', {}, '안전한가요?'),
+    h('ul', { class: 'plain' },
+      h('li', {}, '드라이브에는 암호로 잠긴 파일 하나만 올라가요. 마스터 비밀번호는 어디에도 올라가지 않아서 구글도 내용을 볼 수 없어요.'),
+      h('li', {}, '이 프로그램은 내 드라이브의 다른 파일은 볼 수 없어요. 이 프로그램 전용 숨김 폴더만 쓸 수 있어요.'),
+      h('li', {}, '다만 구글 계정이 해킹되면 암호화된 파일을 가져가서 비밀번호를 계속 대입해 볼 수 있어요. 그래서 마스터 비밀번호는 길게(12자 이상 권장) 정하고, 다른 곳에는 쓰지 않는 걸로 하세요.')),
+    h('h3', {}, '꼭 써야 하나요?'),
+    p('아니요. 켜지 않으면 지금처럼 이 브라우저 안에만 저장되고, 인터넷으로 아무것도 보내지 않아요. 휴대폰과 같이 쓰고 싶을 때만 켜세요.'));
 }
 
 // 새 기기: 보관소를 새로 만들지 않고, 다른 기기에서 동기화해 둔 클라우드 보관소를 가져온다.
 function cloudRestoreBox() {
-  const idInput = h('input', { type: 'text', value: settings.googleClientId || '', placeholder: '123456789-abcdef.apps.googleusercontent.com', autocomplete: 'off', spellcheck: 'false' });
+  const idInput = h('input', { type: 'text', value: settings.googleClientId || '', placeholder: '예: 123456789-abcdef.apps.googleusercontent.com', autocomplete: 'off', spellcheck: 'false' });
   const pw = h('input', { type: 'password', autocomplete: 'off' }), out = h('div');
-  const rd = h('input', { type: 'text', value: redirectUrl(), readonly: '' }); rd.addEventListener('focus', () => rd.select());
   const btn = h('button', { onclick: async () => {
     const id = idInput.value.trim();
-    if (!id && !DEFAULT_GOOGLE_CLIENT_ID) return show(out, '구글 클라이언트 ID를 입력해 주세요.');
+    if (!id && !DEFAULT_GOOGLE_CLIENT_ID) return show(out, '클라이언트 ID를 입력해 주세요.');
     if (!pw.value) return show(out, '클라우드 보관소의 마스터 비밀번호를 입력해 주세요.');
     btn.disabled = true;
     try {
       let granted = false; try { granted = await cloudPermission.request(); } catch (e) { throw new Error(e.message || '권한을 요청하지 못했습니다.'); }
-      if (!granted) throw new Error('권한을 허용하지 않아 연결하지 못했습니다.');
+      if (!granted) throw new Error('브라우저의 권한 요청을 허용하지 않아 연결하지 못했습니다. 다시 눌러서 "허용"을 선택해 주세요.');
       if (id !== settings.googleClientId) { settings.googleClientId = id; await clearGoogleToken(); }
       show(out, '구글에 연결하는 중입니다...', 'ok');
       const remote = await makeProvider(true).read();
-      if (!remote) throw new Error('이 구글 계정의 드라이브에 동기화된 보관소가 없습니다. 먼저 다른 기기에서 동기화를 켜 주세요.');
+      if (!remote) throw new Error('이 구글 계정의 드라이브에 동기화된 보관소가 없습니다. 먼저 다른 기기에서 "클라우드 연결"을 켜 주세요.');
       show(out, '암호 키를 계산하는 중입니다... (1~2초)', 'ok');
       const r = await adoptCloudVault({ remote, password: pw.value, local: null, extractable: wantsRemember() });
       markOwn(r.env); await storage.set('vault', r.env);
@@ -405,8 +449,10 @@ function cloudRestoreBox() {
     } catch (e) { session = null; show(out, cloudErrText(e)); btn.disabled = false; }
   } }, '구글 드라이브에서 가져오기');
   return h('section', { class: 'card' }, h('h2', {}, '구글 드라이브에서 가져오기'),
-    h('p', { class: 'hint' }, '다른 기기에서 클라우드 동기화를 켜 두었다면, 새 보관소를 만들지 말고 여기서 가져오세요. 그 보관소의 마스터 비밀번호가 이 기기의 마스터 비밀번호가 됩니다.'),
-    field('구글 클라이언트 ID (웹 애플리케이션)', idInput), field('이 브라우저의 리디렉션 주소 (구글 클라우드에 등록)', rd), field('클라우드 보관소의 마스터 비밀번호', pw), btn, out);
+    h('p', { class: 'hint' }, '다른 컴퓨터에서 "클라우드 연결"을 해 두었다면 새 보관소를 만들지 말고 여기서 가져오세요. 클라우드 보관소의 마스터 비밀번호가 이 기기의 마스터 비밀번호가 됩니다.'),
+    DEFAULT_GOOGLE_CLIENT_ID ? null : field('이 브라우저의 리디렉션 주소', copyRow(redirectUrl())),
+    DEFAULT_GOOGLE_CLIENT_ID ? null : field('구글 클라이언트 ID (다른 컴퓨터에서 쓰던 것)', idInput),
+    field('클라우드 보관소의 마스터 비밀번호', pw), btn, out);
 }
 
 // 중복(같은 서비스·계정 이름) 처리: policy 'skip' = 건너뜀, 'replace' = 새 값으로 덮어씀
@@ -446,7 +492,7 @@ function head(titleText, subtitle, actions = [], brand = false) {
     h('div', { class: 'ph-actions' }, ...actions));
 }
 const NAV = [['list', '계정', 'vpn_key', () => viewList()], ['add', '계정 추가', 'add', () => viewAdd()], ['general', '설정', 'settings', () => viewSettings('general')],
-  ['backup', '백업·복원', 'swap_vert', () => viewSettings('backup')], ['security', '보안', 'security', () => viewSettings('security')], ['diag', '자가 진단', 'task_alt', () => viewSettings('diag')]];
+  ['backup', '백업·복원', 'swap_vert', () => viewSettings('backup')], ['cloud', '클라우드 연결', 'cloud', () => viewSettings('cloud')], ['security', '보안', 'security', () => viewSettings('security')], ['diag', '자가 진단', 'task_alt', () => viewSettings('diag')]];
 function frame(active, ...children) {
   const body = children.flat().filter(Boolean);
   if (mode !== 'page') return root.append(...body);
@@ -507,7 +553,7 @@ function viewCreate() {
   const warn = h('div', { class: 'warn' }, '마스터 비밀번호를 잊으면 개발자도 복구할 수 없습니다. 반드시 안전한 곳에 따로 적어 두세요. 모든 데이터는 이 브라우저 안에만 암호화되어 저장되며, 클라우드 동기화를 켜지 않는 한 어디로도 전송되지 않습니다.');
   if (mode === 'page') {
     root.append(h('div', { class: 'auth' }, authBrand(), h('div', { class: 'auth-grid' },
-      h('section', { class: 'card' }, h('h2', {}, '새 보관소 만들기'), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out), restoreBox(), cloudRestoreBox())));
+      cloudRestoreBox(), h('section', { class: 'card' }, h('h2', {}, '새 보관소 만들기'), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out), restoreBox())));
     return;
   }
   root.append(h('div', { class: 'top' }, title()), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out,
@@ -827,14 +873,14 @@ function viewSettings(section = 'general') {
       await openVault(await storage.get('vault'), cur.value); // 현재 비밀번호 확인
       if (settings.cloudEnabled) { // 다른 기기에서 바뀐 내용이 사라지지 않도록 먼저 합친 뒤에 바꾼다
         await syncNow();
-        if (cloud.status !== 'ok') throw new Error('클라우드와 먼저 동기화하지 못해 비밀번호를 바꾸지 않았습니다. ' + (cloud.message || '설정에서 "지금 동기화"를 눌러 연결 상태를 확인하세요.'));
+        if (cloud.status !== 'ok') throw new Error('클라우드와 먼저 동기화하지 못해 비밀번호를 바꾸지 않았습니다. ' + (cloud.message || '"클라우드 연결" 메뉴에서 "지금 동기화"를 눌러 연결 상태를 확인하세요.'));
       }
       const { env, key } = await createVault(n1.value, { accounts: session.accounts, deleted: session.deleted || [] }, 'otp-vault', wantsRemember()); // 새 salt로 다시 암호화
       markOwn(env); await storage.set('vault', env); session.key = key; session.kdf = env.kdf;
       await forget(); await remember();
       let cloudNote = '';
       if (settings.cloudEnabled) { // 클라우드 보관소도 새 비밀번호로 교체. 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력한다
-        try { await replaceRemote(session, makeProvider(false)); settings.cloudLastSync = Date.now(); } catch { settings.cloudReplacePending = true; cloudNote = ' 클라우드 보관소는 아직 교체하지 못했습니다. 설정에서 "지금 동기화"를 눌러 마무리하세요.'; }
+        try { await replaceRemote(session, makeProvider(false)); settings.cloudLastSync = Date.now(); } catch { settings.cloudReplacePending = true; cloudNote = ' 클라우드 보관소는 아직 교체하지 못했습니다. "클라우드 연결" 메뉴에서 "지금 동기화"를 눌러 마무리하세요.'; }
         await saveSettings();
       }
       cur.value = n1.value = n2.value = '';
@@ -889,8 +935,7 @@ function viewSettings(section = 'general') {
         card('잠금', field('자동 잠금 (관리 페이지에서 조작이 없을 때)', lockSel), field('잠금 해제 유지 (이 PC에서 비밀번호 입력 줄이기)', keepSel),
           h('p', { class: 'hint' }, '켜면 비밀번호를 한 번 입력한 뒤 정한 기간 동안 팝업을 열 때 다시 묻지 않습니다. "브라우저를 끌 때까지"는 암호 키를 디스크가 아닌 브라우저 메모리에만 두며 브라우저를 끄면 사라집니다. 1시간~30일은 브라우저를 껐다 켜도 기간이 유지되도록 암호 키를 이 PC의 브라우저 저장소(디스크)에 저장하므로, 그 기간에는 PC나 브라우저 프로필 파일을 가져간 사람이 비밀번호 없이 OTP를 열 수 있습니다. 기간을 정하면 자동 잠금은 적용되지 않으며, 잠금 버튼을 누르거나 기간이 끝나면 저장된 키가 지워집니다. 자리를 비울 때는 Win+L로 PC를 잠그세요. 공용 PC에서는 끄세요.')),
         card('화면·목록·알림', field('화면 테마', themeSel), field('목록 정렬', sortSel), field('백업 알림 (아직 백업하지 않은 변경이 있을 때)', remSel),
-          h('p', { class: 'hint' }, `${lastBackup} · 암호화 방식: ${session.kdf.name}`)),
-        cloudCard())),
+          h('p', { class: 'hint' }, `${lastBackup} · 암호화 방식: ${session.kdf.name}`)))),
     backup: () => frame('backup', head('백업·복원', `${lastBackup} · 현재 계정 ${session.accounts.length}개`),
       h('div', { class: 'cards' },
         card('백업 내보내기', h('div', { class: 'warn' }, '확장프로그램을 삭제하거나 브라우저 프로필·PC를 초기화하면 보관소가 사라집니다. 백업 파일을 별도 장소에 보관하세요. 다른 브라우저(Chrome ↔ Edge ↔ Firefox)로 옮길 때도 이 파일을 쓰며, 같은 마스터 비밀번호로 복원합니다.'), exportBtn, expOut),
@@ -903,6 +948,8 @@ function viewSettings(section = 'general') {
           bullets(['서버·계정 없이 이 브라우저 안에만 저장', '마스터 비밀번호로 암호화 (Argon2id + AES-256-GCM)', '클라우드 동기화를 켜지 않는 한 어떤 데이터도 외부로 전송하지 않음 (켜면 암호화된 보관소만 내 구글 드라이브로)']),
           h('h3', {}, '막을 수 없는 것'),
           bullets(['PC의 악성코드·키로거, 브라우저 자체 침해', '잠금이 풀려 있는 동안의 메모리 접근, 클립보드 감시', '가짜 사이트에 번호를 입력하게 만드는 실시간 피싱 (서비스가 지원하면 Passkey도 함께 쓰세요)', '마스터 비밀번호 분실: 복구할 방법이 없으니 백업과 함께 안전한 곳에 적어 두세요'])))),
+    cloud: () => frame('cloud', head('클라우드 연결', '구글 드라이브로 PC와 휴대폰이 같은 OTP 목록을 쓰게 합니다. 쓰지 않아도 지금처럼 문제없이 쓸 수 있어요.'),
+      h('div', { class: 'stack narrow-card' }, cloudConnectCard(), cloudAboutCard())),
     diag: () => frame('diag', head('자가 진단', '이 브라우저에서 핵심 기능(암호화·OTP 계산·저장소·QR 판독 등)이 실제로 동작하는지 확인합니다. 계정 데이터는 건드리지 않습니다.'),
       card('진단', h('p', { class: 'hint' }, '문제가 있으면 결과를 복사해 개발자에게 보내 주세요.'), h('div', { class: 'btns' }, diagBtn, diagCopy), diagNote, diagOut)),
   };
