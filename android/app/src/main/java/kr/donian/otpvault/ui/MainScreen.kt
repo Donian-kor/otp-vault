@@ -324,11 +324,11 @@ fun SettingsTab(vm: AppViewModel) {
                 Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(12.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "비밀번호를 바꾼 뒤 아직 백업을 만들지 않았습니다. 지금 백업을 만들어 안전한 곳에 보관하세요. 백업 파일은 현재 비밀번호로 열립니다.",
+                            "비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 기존 백업은 바뀐 비밀번호로 불러올 수 없습니다. 지금 백업을 만들어 안전한 곳에 보관하세요.",
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
-                        Button({ vm.exportBackup() }, Modifier.fillMaxWidth()) { Text("지금 백업 만들기") }
+                        Button({ vm.exportBackup() }, Modifier.fillMaxWidth()) { Text("백업 확인") }
                     }
                 }
             }
@@ -364,7 +364,7 @@ fun ChangePasswordDialog(vm: AppViewModel, onClose: () -> Unit) {
                 if (vm.cloudEnabled) {
                     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(12.dp)) {
                         Text(
-                            "중요: 클라우드 보관소의 비밀번호는 마지막으로 비밀번호를 바꾼 기기의 비밀번호와 동일합니다. 지금 바꾸면 클라우드 보관소도 이 비밀번호로 교체되며, 다른 기기(PC·휴대폰)는 다음 동기화 때 이 새 비밀번호를 한 번 입력해야 열립니다. 다른 기기에서 쓰는 비밀번호를 모른다면 바꾸지 마세요.",
+                            "중요: 클라우드 보관소의 비밀번호는 마지막으로 비밀번호를 바꾼 기기의 비밀번호와 동일합니다. 지금 바꾸면 클라우드 보관소도 이 비밀번호로 교체되며, 다른 기기(PC·휴대폰)는 다음 동기화 때 이 새 비밀번호를 한 번 입력해야 열립니다. 기존 백업은 바뀐 비밀번호로 불러올 수 없으니, 비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 다른 기기에서 쓰는 비밀번호를 모른다면 바꾸지 마세요.",
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
