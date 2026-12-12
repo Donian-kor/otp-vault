@@ -81,6 +81,8 @@ function ring() {
   return { svg, bar };
 }
 const field = (label, input) => {
+  // 비밀번호·비밀키·주소 칸은 공백이 들어오면 바로 지운다. (붙여넣은 끝 공백 같은 사고 방지)
+  if (input.type === 'password' || input.dataset?.nospace) input.addEventListener('input', () => { const v = input.value.replace(/\s/g, ''); if (v !== input.value) input.value = v; });
   if (input.type !== 'password') return h('label', { class: 'tf' + (input.type === 'file' ? ' file' : '') }, h('span', {}, label), input);
   const eye = h('button', { class: 'ghost eye', type: 'button', title: '비밀번호 표시', 'aria-label': '비밀번호 표시' }, '표시');
   eye.addEventListener('click', (e) => {
@@ -762,7 +764,9 @@ function viewAdd() {
   onPaste = (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); fromImage(f); } };
   document.addEventListener('paste', onPaste);
   const uri = h('input', { type: 'text', placeholder: 'otpauth://totp/...', autocomplete: 'off' });
+  uri.dataset.nospace = '1';
   const issuer = h('input', { type: 'text' }), label = h('input', { type: 'text' }), secret = h('input', { type: 'text', autocomplete: 'off' });
+  secret.dataset.nospace = '1';
   const algo = algoSelect('SHA1'), digits = digitSelect(6), period = h('input', { type: 'number', value: '30', min: '1', max: '3600' });
   const typeSel = h('select', {}, h('option', { value: 'totp' }, 'TOTP (시간 기반 — 대부분의 서비스)'), h('option', { value: 'hotp' }, 'HOTP (횟수 기반 — 드묾)'));
   typeSel.value = 'totp';
@@ -811,6 +815,7 @@ function viewEdit(a) {
   const issuer = h('input', { type: 'text', value: a.issuer }), label = h('input', { type: 'text', value: a.label });
   const algo = algoSelect(a.algorithm), digits = digitSelect(a.digits), period = h('input', { type: 'number', value: String(a.period), min: '1', max: '3600' });
   const secret = h('input', { type: 'text', autocomplete: 'off', placeholder: '새 비밀키 (비워 두면 그대로)' });
+  secret.dataset.nospace = '1';
   const isH = a.type === 'hotp', counter = h('input', { type: 'number', value: String(a.counter || 0), min: '0' });
   const saveBtn = h('button', { class: 'primary', onclick: async () => {
     try {

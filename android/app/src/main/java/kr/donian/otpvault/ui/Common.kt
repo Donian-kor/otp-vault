@@ -44,11 +44,14 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable (
 fun Hint(text: String) { Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 @Composable
-fun Field(value: String, onChange: (String) -> Unit, label: String, password: Boolean = false, modifier: Modifier = Modifier, singleLine: Boolean = true, placeholder: String? = null) {
+fun Field(value: String, onChange: (String) -> Unit, label: String, password: Boolean = false, modifier: Modifier = Modifier, singleLine: Boolean = true, placeholder: String? = null, noSpaces: Boolean = false) {
     val ph: (@Composable () -> Unit)? = if (placeholder == null) null else { { Text(placeholder) } }
     var showPassword by remember { mutableStateOf(false) }
     OutlinedTextField(
-        value = value, onValueChange = onChange, label = { Text(label) }, singleLine = singleLine, modifier = modifier.fillMaxWidth(),
+        value = value,
+        // 비밀번호·비밀키처럼 공백이 있으면 안 되는 칸은 공백 문자를 바로 지운다. 여러 줄 붙여넣기는 줄바꿈만 남긴다.
+        onValueChange = { v -> onChange(if (password || noSpaces) v.filter { c -> !c.isWhitespace() || (!singleLine && c == '\n') } else v) },
+        label = { Text(label) }, singleLine = singleLine, modifier = modifier.fillMaxWidth(),
         placeholder = ph,
         visualTransformation = if (password && !showPassword) PasswordVisualTransformation() else VisualTransformation.None,
         // 비밀번호는 자동 교정·자동 대문자 변환을 끈다. (키보드 설정과 무관하게 입력 바이트가 달라지지 않게)

@@ -165,7 +165,7 @@ fun EditDialog(rec: Rec, vm: AppViewModel, onClose: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(issuer, { issuer = it }, "서비스 이름")
                 Field(label, { label = it }, "계정 이름")
-                if (isHotp) Field(counter, { counter = it }, "카운터 (서비스와 어긋났을 때만 바꾸세요)")
+                if (isHotp) Field(counter, { counter = it }, "카운터 (서비스와 어긋났을 때만 바꾸세요)", noSpaces = true)
             }
         },
         confirmButton = {
@@ -206,19 +206,19 @@ fun AddTab(vm: AppViewModel) {
         }
         Section("주소 붙여넣기") {
             Hint("otpauth:// 로 시작하는 주소나 Google Authenticator 내보내기 주소(otpauth-migration://)를 붙여넣으세요. 여러 줄도 한꺼번에 됩니다.")
-            Field(text, { text = it }, "주소", singleLine = false)
+            Field(text, { text = it }, "주소", singleLine = false, noSpaces = true)
             Button({ vm.addText(text) { text = "" } }, Modifier.fillMaxWidth(), enabled = text.isNotBlank()) { Text("추가") }
         }
         Section("비밀키 직접 입력") {
             Field(issuer, { issuer = it }, "서비스 이름 (예: GitHub)")
             Field(label, { label = it }, "계정 이름 (예: me@example.com)")
-            Field(secret, { secret = it }, "비밀키 (Base32)")
+            Field(secret, { secret = it }, "비밀키 (Base32)", noSpaces = true)
             TextButton({ advanced = !advanced }) { Text(if (advanced) "고급 설정 접기" else "고급 설정 (방식·알고리즘·자릿수)") }
             if (advanced) {
                 Hint("방식"); Choice(listOf("TOTP", "HOTP"), type) { type = it }
                 Hint("알고리즘"); Choice(listOf("SHA1", "SHA256", "SHA512"), algo) { algo = it }
-                Field(digits, { digits = it }, "자릿수 (6~10)")
-                if (type == "TOTP") Field(period, { period = it }, "주기(초)") else Field(counter, { counter = it }, "카운터")
+                Field(digits, { digits = it }, "자릿수 (6~10)", noSpaces = true)
+                if (type == "TOTP") Field(period, { period = it }, "주기(초)", noSpaces = true) else Field(counter, { counter = it }, "카운터", noSpaces = true)
             }
             Button({
                 val f = linkedMapOf<String, Any?>("issuer" to issuer, "label" to label, "secret" to secret, "type" to type.lowercase(), "algorithm" to algo, "digits" to digits, "period" to period, "counter" to counter)
