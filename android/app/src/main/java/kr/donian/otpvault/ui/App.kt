@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -59,6 +60,7 @@ fun OtpApp(vm: AppViewModel) {
 
 @Composable
 fun WelcomeScreen(vm: AppViewModel) {
+    val uriHandler = LocalUriHandler.current
     var pw by remember { mutableStateOf("") }
     var pw2 by remember { mutableStateOf("") }
     var cloudPw by remember { mutableStateOf("") }
@@ -80,11 +82,13 @@ fun WelcomeScreen(vm: AppViewModel) {
             Hint("이전에 내보낸 백업 파일과 그 비밀번호로 계정을 되돌립니다. 이 비밀번호가 새 보관소의 마스터 비밀번호가 됩니다.")
             Button({ vm.pickBackup(true) }, Modifier.fillMaxWidth()) { Text("백업 파일 고르기") }
         }
+        TextButton({ uriHandler.openUri(PRIVACY_POLICY_URL) }, Modifier.fillMaxWidth()) { Text("개인정보처리방침") }
     }
 }
 
 @Composable
 fun UnlockScreen(vm: AppViewModel) {
+    val uriHandler = LocalUriHandler.current
     var pw by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
         Text("OTP Vault", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -94,6 +98,7 @@ fun UnlockScreen(vm: AppViewModel) {
             Button({ vm.unlock(pw); pw = "" }, Modifier.fillMaxWidth()) { Text("잠금 해제") }
             if (vm.platform.biometricEnrolled()) TextButton({ vm.unlockWithBiometric() }, Modifier.fillMaxWidth()) { Text("지문으로 잠금 해제") }
         }
+        TextButton({ uriHandler.openUri(PRIVACY_POLICY_URL) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("개인정보처리방침") }
     }
 }
 
