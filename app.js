@@ -870,6 +870,8 @@ function viewSettings(section = 'general') {
   const cur = h('input', { type: 'password', autocomplete: 'current-password' });
   const n1 = h('input', { type: 'password', autocomplete: 'new-password' }), n2 = h('input', { type: 'password', autocomplete: 'new-password' });
   const pwOut = h('div'), expOut = h('div'), impOut = h('div');
+  const bkWarn = h('div', { class: 'warn' }, '비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 기존 백업은 바뀐 비밀번호로 불러올 수 없습니다. 지금 백업을 만들어 안전한 곳에 보관하세요.', h('button', { class: 'primary', onclick: async () => { try { await makeBackupDownload(); bkWarn.hidden = true; } catch (e) { show(pwOut, e.message); } } }, '백업 확인'));
+  bkWarn.hidden = !(settings.passwordChangedAt > (settings.lastBackupAt || 0));
   const makeBackupDownload = async () => {
     const env = await seal(session.key, { format: 'otp-vault-backup', kdf: session.kdf }, { accounts: session.accounts });
     const d = new Date(), p = (x) => String(x).padStart(2, '0'), name = `otp-vault-backup-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`;
@@ -890,19 +892,14 @@ function viewSettings(section = 'general') {
       const { env, key } = await createVault(n1.value, { accounts: session.accounts, deleted: session.deleted || [] }, 'otp-vault', wantsRemember()); // 새 salt로 다시 암호화
       markOwn(env); await storage.set('vault', env); session.key = key; session.kdf = env.kdf;
       await forget(); await remember();
-      settings.passwordChangedAt = Date.now(); await saveSettings();
+      settings.passwordChangedAt = Date.now(); await saveSettings(); bkWarn.hidden = false;
       let cloudNote = '';
       if (settings.cloudEnabled) { // 클라우드 보관소도 새 비밀번호로 교체. 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력한다
         try { await replaceRemote(session, makeProvider(false)); settings.cloudLastSync = Date.now(); } catch { settings.cloudReplacePending = true; cloudNote = ' 클라우드 보관소는 아직 교체하지 못했습니다. "클라우드 연결" 메뉴에서 "지금 동기화"를 눌러 마무리하세요.'; }
         await saveSettings();
       }
       cur.value = n1.value = n2.value = '';
-      try {
-        const name = await makeBackupDownload();
-        report(pwOut, true, '비밀번호를 바꿨습니다', `새 비밀번호로 백업 파일을 만들었습니다: ${name}. 안전한 곳에 보관하세요. 이전 백업은 이전 비밀번호로 암호화되어 있습니다.` + (settings.cloudEnabled && !cloudNote ? ' 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다.' : '') + cloudNote);
-      } catch {
-        report(pwOut, true, '비밀번호를 바꿨습니다', '백업을 만들지 못했습니다. 지금 "백업·복원" 메뉴에서 백업을 만들어 두세요. 이전 백업은 이전 비밀번호로 암호화되어 있습니다.' + (settings.cloudEnabled && !cloudNote ? ' 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다.' : '') + cloudNote);
-      }
+      report(pwOut, true, '비밀번호를 바꿨습니다', '새 비밀번호로 백업을 새로 만드세요. 기존 백업은 바뀐 비밀번호로 불러올 수 없습니다. 이 화면의 백업 확인 버튼을 누르면 백업이 시작됩니다.' + (settings.cloudEnabled && !cloudNote ? ' 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다.' : '') + cloudNote);
     } catch (e) { report(pwOut, false, '비밀번호를 바꾸지 못했습니다', e.message); }
     pwBtn.disabled = false;
   } }, '비밀번호 변경');
@@ -958,7 +955,7 @@ function viewSettings(section = 'general') {
           field('백업 파일', file), field('백업 비밀번호', bpw), field('같은 서비스·계정 이름이 있을 때', policy), importBtn, impOut))),
     security: () => frame('security', head('보안', '마스터 비밀번호를 바꾸고, 이 프로그램이 지켜 주는 것과 못 막는 것을 확인합니다.'),
       h('div', { class: 'cards' },
-        card('마스터 비밀번호 변경', settings.cloudEnabled ? h('div', { class: 'warn' }, '중요: 클라우드 보관소의 비밀번호는 마지막으로 비밀번호를 바꾼 기기의 비밀번호와 동일합니다. 지금 바꾸면 클라우드 보관소도 이 비밀번호로 교체되며, 다른 기기는 다음 동기화 때 이 새 비밀번호를 한 번 입력해야 열립니다. 기존 백업은 바뀐 비밀번호로 불러올 수 없으니, 비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 다른 기기에서 쓰는 비밀번호를 모른다면 바꾸지 마세요.') : null, settings.passwordChangedAt > (settings.lastBackupAt || 0) ? h('div', { class: 'warn' }, '비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 기존 백업은 바뀐 비밀번호로 불러올 수 없습니다. 지금 백업을 만들어 안전한 곳에 보관하세요.', h('button', { class: 'primary', onclick: () => makeBackupDownload().catch((e) => show(pwOut, e.message)) }, '백업 확인')) : null, field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut),
+        card('마스터 비밀번호 변경', settings.cloudEnabled ? h('div', { class: 'warn' }, '중요: 클라우드 보관소의 비밀번호는 마지막으로 비밀번호를 바꾼 기기의 비밀번호와 동일합니다. 지금 바꾸면 클라우드 보관소도 이 비밀번호로 교체되며, 다른 기기는 다음 동기화 때 이 새 비밀번호를 한 번 입력해야 열립니다. 기존 백업은 바뀐 비밀번호로 불러올 수 없으니, 비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 다른 기기에서 쓰는 비밀번호를 모른다면 바꾸지 마세요.') : null, bkWarn, field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut),
         card('보안 안내', h('div', { class: 'warn' }, '중요: 마스터 비밀번호를 잃어버리면 복구할 수 없습니다. 개발자도 모르고, 구글 드라이브 동기화를 해도 비밀번호를 모르면 앱에 로그인할 수 없습니다. 마스터 비밀번호는 잃어버리지 않게 안전한 곳에 따로 기록해 두세요.'), h('h3', {}, '왜 마스터 비밀번호가 중요한가요?'),
           h('ul', { class: 'plain' },
             h('li', {}, '보관소는 마스터 비밀번호로 만든 키로 암호화됩니다. 개발자도 이 비밀번호를 모르고, 서버에도 저장되지 않습니다.'),

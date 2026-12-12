@@ -185,7 +185,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 settingsChanged()
                 cloudNote = if (ok) " 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다." else " 클라우드 보관소는 아직 교체하지 못했습니다. 클라우드 연결 화면에서 \"지금 동기화\"를 눌러 마무리하세요."
             }
-            say("비밀번호를 바꿨습니다." + cloudNote); exportBackup(); onDone() // 새 비밀번호로 백업을 바로 만든다 (이전 백업은 이전 비밀번호로만 열림)
+            settingsChanged() // 백업 필요 배너가 바로 보이게 한다. 실제 백업은 배너의 백업 확인을 눌렀을 때만 시작한다
+            say("비밀번호를 바꿨습니다." + cloudNote); onDone()
         }
     }
     fun deleteVault() = task {
