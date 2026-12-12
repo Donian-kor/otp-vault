@@ -197,7 +197,9 @@ await t('비밀번호 변경: 현재 비밀번호 틀리면 거부', async () =>
 const NEWPW = 'new password 1234';
 await t('비밀번호 변경 성공 → 새 비밀번호로 잠금 해제', async () => {
   input('현재 비밀번호').value = PW; click('비밀번호 변경'); await until(() => /바꿨습니다/.test(text()), '성공');
-  assert.equal(ov().length, 1, '성공 알림 창'); closeOv();
+  assert.equal(ov().length, 1, '백업 확인 창');
+  all(ov()[0], (n) => n.tag === 'button' && n.textContent === '백업 확인')[0].click();
+  await until(() => ov().length === 0, '백업 확인 창 닫힘');
   navGo('계정'); clickAria('잠금'); await until(() => btn('잠금 해제'), '잠금');
   input('마스터 비밀번호').value = PW; click('잠금 해제'); await until(() => /틀렸/.test(text()), '이전 비밀번호 거부');
   input('마스터 비밀번호').value = NEWPW; click('잠금 해제'); await until(() => rows().length === 1, '새 비밀번호로 해제');

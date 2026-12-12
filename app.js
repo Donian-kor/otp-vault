@@ -116,14 +116,14 @@ function report(box, ok, titleText, detail = '') {
   notify(titleText, detail, ok);
 }
 // 예/아니오를 묻는 창 (브라우저 대화상자가 아님). Esc는 취소.
-function confirmBox(titleText, detail, yesLabel, onYes, onNo) {
+function confirmBox(titleText, detail, yesLabel, onYes, onNo, noLabel = '취소') {
   if (overlayEl) overlayEl.remove();
   const close = () => overlayEl && overlayEl.remove();
   const cancel = () => { close(); if (onNo) onNo(); };
   const yes = h('button', { class: 'ghost', onclick: async () => { close(); await onYes(); } }, yesLabel);
   overlayEl = h('div', { class: 'overlay', role: 'alertdialog', 'aria-modal': 'true' },
     h('div', { class: 'modal ok' }, h('h2', {}, titleText), detail ? h('p', {}, detail) : null,
-      h('div', { class: 'btns' }, h('button', { class: 'ghost', onclick: cancel }, '취소'), yes)));
+      h('div', { class: 'btns' }, h('button', { class: 'ghost', onclick: cancel }, noLabel), yes)));
   overlayEl.addEventListener('keydown', (e) => e.key === 'Escape' && cancel());
   document.body.append(overlayEl); yes.focus();
 }
@@ -898,13 +898,7 @@ function viewSettings(section = 'general') {
       }
       cur.value = n1.value = n2.value = '';
       report(pwOut, true, '비밀번호를 바꿨습니다', '기존 백업은 바뀐 비밀번호로 불러올 수 없습니다. 백업도 새로 바뀐 비밀번호로 만드세요.' + (settings.cloudEnabled && !cloudNote ? ' 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다.' : '') + cloudNote);
-      const modal = h('div', { class: 'overlay', role: 'alertdialog', 'aria-modal': 'true' },
-        h('div', { class: 'modal err' }, h('h2', {}, '백업을 만드세요'),
-          h('p', {}, '비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 기존 백업은 바뀐 비밀번호로 불러올 수 없습니다. 지금 백업하면 안전한 곳에 보관할 수 있습니다.'),
-          h('div', { class: 'btns' },
-            h('button', { class: 'primary', onclick: async () => { modal.remove(); try { await makeBackupDownload(); } catch (e) { show(pwOut, e.message); } } }, '백업 확인'),
-            h('button', { class: 'ghost', onclick: () => modal.remove() }, '나중에'))));
-      document.body.append(modal);
+      confirmBox('백업을 만드세요', '비밀번호가 변경되었으니 백업도 새로 바뀐 비밀번호로 만드세요. 기존 백업은 바뀐 비밀번호로 불러올 수 없습니다. 지금 백업하면 안전한 곳에 보관할 수 있습니다.', '백업 확인', async () => { try { await makeBackupDownload(); } catch (e) { show(pwOut, e.message); } }, null, '나중에');
     } catch (e) { report(pwOut, false, '비밀번호를 바꾸지 못했습니다', e.message); }
     pwBtn.disabled = false;
   } }, '비밀번호 변경');
