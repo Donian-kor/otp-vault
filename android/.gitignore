@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+# 서명 키와 비밀번호는 절대 올리지 않는다
+*.jks
+*.keystore
+signing.properties

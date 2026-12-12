@@ -1,0 +1,4 @@
+<resources>
+    <!-- 화면은 모두 Compose 로 그리므로 기본 테마는 가장 단순한 것을 쓴다 -->
+    <style name="Theme.OtpVault" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

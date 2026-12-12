@@ -201,7 +201,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val tok = platform.googleToken(interactive)
                 val r = work { engine.cloudSync(provider(tok)) }
-                if (r.status == "other-vault") { remoteForAdopt = r.remote; setCloud("other-vault", "") }
+                if (r.status == "other-vault") { remoteForAdopt = r.remote; setCloud("other-vault", ""); say("클라우드에 다른 보관소가 있습니다. 동기화 버튼으로는 합쳐지지 않으니, 아래 입력창에 클라우드 보관소의 마스터 비밀번호를 입력하고 [합치기]를 누르세요.") }
                 else { setCloud("ok", ""); refreshRows(); settingsChanged() }
             } catch (e: Throwable) {
                 if (!engine.isUnlocked()) { setCloud("idle", ""); return@launch } // 동기화 중에 잠금이 걸린 경우는 조용히 끝낸다
@@ -221,7 +221,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val tok = platform.googleToken(true) // 구글이 계정 선택·허용 화면을 띄운다
             engine.settings.cloudEnabled = true; settingsChanged()
             val r = work { engine.cloudSync(provider(tok)) }
-            if (r.status == "other-vault") { remoteForAdopt = r.remote; setCloud("other-vault", "") } else { setCloud("ok", ""); refreshRows(); settingsChanged(); say("동기화했습니다.") }
+            if (r.status == "other-vault") { remoteForAdopt = r.remote; setCloud("other-vault", ""); say("클라우드에 다른 보관소가 있습니다. 동기화 버튼으로는 합쳐지지 않으니, 아래 입력창에 클라우드 보관소의 마스터 비밀번호를 입력하고 [합치기]를 누르세요.") } else { setCloud("ok", ""); refreshRows(); settingsChanged(); say("동기화했습니다.") }
         } catch (e: Throwable) {
             if (!was) { engine.settings.cloudEnabled = false; settingsChanged() } // 연결에 실패하면 켜지지 않은 상태로 둔다
             throw e
@@ -240,7 +240,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val tok = platform.googleToken(true)
         val info = work { engine.cloudCheck(provider(tok)) }
         cloudCheckText = if (!info.exists) "클라우드에 파일이 아직 없습니다. \"지금 동기화\"를 눌러 올려 주세요."
-            else if (!info.sameVault) "클라우드에 파일은 있지만 이 기기와 다른 보관소입니다. \"지금 동기화\"를 눌러 합치기를 진행하세요."
+            else if (!info.sameVault) "클라우드에 파일은 있지만 이 기기와 다른 보관소입니다. 아래 입력창에 클라우드 보관소의 마스터 비밀번호를 입력하고 \"합치기\"를 누르세요."
             else "클라우드에 암호화된 보관소가 있습니다 · 계정 ${info.accountCount}개 · 저장 시각 ${info.modifiedTime ?: "알 수 없음"}" + (info.size?.let { " · ${it.toLongOrNull()?.let { n -> "%.1f".format(n / 1024.0) } ?: it}KB" } ?: "")
     }
     fun restoreFromCloud(password: String) = task {

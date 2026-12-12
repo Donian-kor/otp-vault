@@ -13,10 +13,11 @@ import kr.donian.otpvault.ui.OtpApp
 // 지문 인증(BiometricPrompt)이 FragmentActivity 를 요구해서 이것을 쓴다.
 class MainActivity : FragmentActivity() {
     private val vm: AppViewModel by viewModels()
-    private val platform = AndroidPlatform(this) // 결과를 받는 창구를 등록해야 해서 Activity 와 함께 만든다
+    private lateinit var platform: AndroidPlatform // 생성자 단계에서는 컨텍스트가 아직 연결되지 않아 onCreate 에서 만든다
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        platform = AndroidPlatform(this) // 결과를 받는 창구를 등록해야 해서 Activity 와 함께 만든다
         // 화면 캡처·최근 앱 미리보기에 OTP 번호가 남지 않게 한다
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()

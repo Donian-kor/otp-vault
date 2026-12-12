@@ -32,7 +32,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -233,8 +232,9 @@ fun AddTab(vm: AppViewModel) {
 // ---------------- 클라우드 ----------------
 @Composable
 fun CloudTab(vm: AppViewModel) {
-    var adoptPw by remember { mutableStateOf("") }
+    var showAdopt by remember { mutableStateOf(false) }
     val on = vm.cloudEnabled
+    val otherVault = on && vm.cloudStatus == "other-vault"
     val statusText = when {
         !on -> "꺼져 있음 (이 휴대폰 안에만 저장 중)"
         vm.cloudStatus == "syncing" -> "동기화하는 중..."
@@ -246,21 +246,18 @@ fun CloudTab(vm: AppViewModel) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("클라우드 연결", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Hint("구글 드라이브로 PC와 휴대폰이 같은 OTP 목록을 쓰게 합니다. 쓰지 않아도 지금처럼 문제없이 쓸 수 있어요.")
+        Hint("구글 드라이브로 PC와 휴대폰이 같은 OTP 목록을 쓰게 합니다. 연결하면 이후 동기화는 자동으로 이뤄집니다.")
         Section("연결하기") {
             Text("상태: $statusText" + if (on && vm.cloudMessage.isNotEmpty()) "\n${vm.cloudMessage}" else "", fontWeight = FontWeight.SemiBold)
             if (on) Hint("마지막 동기화: ${fmtTime(vm.lastSync)}")
-            Button({ if (on) vm.syncNow(true) else vm.cloudConnect() }, Modifier.fillMaxWidth()) { Text(if (on) "지금 동기화" else "구글 드라이브 연결") }
+            if (otherVault) Hint("클라우드에 이미 다른 보관소가 있습니다. 아래 버튼을 눌러 그 보관소의 마스터 비밀번호를 입력하면 두 보관소가 합쳐지고, 이 휴대폰의 비밀번호도 그 비밀번호로 바뀝니다.")
+            Button({ if (otherVault) showAdopt = true else if (on) vm.syncNow(true) else vm.cloudConnect() }, Modifier.fillMaxWidth()) {
+                Text(when { otherVault -> "클라우드 보관소와 합치기"; on -> "지금 동기화"; else -> "구글 드라이브 연결" })
+            }
             if (on) {
                 OutlinedButton({ vm.cloudCheck() }, Modifier.fillMaxWidth()) { Text("클라우드에 저장된 내용 확인") }
                 if (vm.cloudCheckText.isNotEmpty()) Hint(vm.cloudCheckText)
                 TextButton({ vm.cloudDisconnect() }, Modifier.fillMaxWidth()) { Text("연결 해제") }
-            }
-            if (!on) Hint("처음이라면 아래 \"처음 한 번만: 구글에서 준비하기\"를 먼저 따라 하세요. (PC에서 이미 했다면 3번만 하면 됩니다)")
-            if (on && vm.cloudStatus == "other-vault") {
-                Hint("클라우드에 이미 다른 보관소가 있습니다. 다른 기기에서 새로 만들었거나 마스터 비밀번호를 바꾼 경우예요. 그 보관소의 마스터 비밀번호를 입력하면 이 휴대폰의 계정을 합치고, 이 휴대폰의 마스터 비밀번호도 그 비밀번호로 바뀝니다.")
-                Field(adoptPw, { adoptPw = it }, "클라우드 보관소의 마스터 비밀번호", password = true)
-                Button({ vm.cloudAdopt(adoptPw); adoptPw = "" }, Modifier.fillMaxWidth()) { Text("합치기") }
             }
         }
         Section("클라우드 연결이 뭔가요?") {
@@ -269,28 +266,21 @@ fun CloudTab(vm: AppViewModel) {
             Hint("다만 구글 계정이 해킹되면 암호화된 파일을 가져가 비밀번호를 계속 대입해 볼 수 있어요. 마스터 비밀번호는 길게(12자 이상 권장) 정하고 다른 곳에는 쓰지 마세요.")
             Hint("\"백업\"은 지금 모습을 파일로 내려받는 것이고, 클라우드 연결은 기기들의 목록을 계속 맞춰 두는 동기화입니다. 동기화는 백업을 대신하지 못해요. 한 기기에서 지운 계정은 다른 기기에서도 지워지니, 가끔 백업 파일도 만들어 두세요.")
         }
-        Section("처음 한 번만: 구글에서 준비하기 (약 10분)") {
-            Hint("PC에서 이미 구글 클라우드 설정을 했다면 1·2번은 건너뛰고 3번만 하세요. 같은 프로젝트에서 만든 클라이언트를 써야 PC와 같은 목록을 쓸 수 있어요. 구글이 메뉴 이름을 바꿨더라도 비슷한 이름을 찾으면 됩니다.")
-            Step(1, "구글 클라우드를 열고 프로젝트를 만듭니다.", "console.cloud.google.com 에 구글 계정으로 로그인 → 위쪽 프로젝트 선택 → 새 프로젝트 → 이름 OTP Vault → 만들기. (PC 확장프로그램에서 만든 프로젝트가 있으면 그걸 고르세요)")
-            Step(2, "Drive API 켜기, 동의 화면, 테스트 사용자, 권한 추가", "☰ 메뉴 → API 및 서비스 → 라이브러리 → Google Drive API → 사용. 그다음 \"Google 인증 플랫폼\"에서 동의 화면(대상: 외부)을 만들고, 대상 → 테스트 사용자에 내 구글 이메일을 추가하고, 데이터 액세스에서 drive.appdata 권한(https://www.googleapis.com/auth/drive.appdata)을 추가합니다.")
-            Step(3, "Android 클라이언트를 만듭니다. (제일 중요해요)", "구글 인증 플랫폼 → 클라이언트 → + 클라이언트 만들기 → 애플리케이션 유형 \"Android\" → 아래 두 값을 그대로 붙여넣기 → 만들기. 이 휴대폰의 클라이언트는 이것만 만들면 되고, 앱에 따로 입력할 값은 없어요.")
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(start = 28.dp)) {
-                Hint("패키지 이름"); Row(verticalAlignment = Alignment.CenterVertically) { Text(vm.platform.packageName, modifier = Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp); TextButton({ vm.platform.copy(vm.platform.packageName) }) { Text("복사") } }
-                Hint("SHA-1 인증서 지문 (이 앱을 만든 서명 키의 지문이에요. 다른 키로 다시 빌드하면 값이 바뀌니, 그때는 클라이언트를 새로 만들거나 지문을 추가하세요)")
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(vm.platform.signingSha1(), modifier = Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 12.sp); TextButton({ vm.platform.copy(vm.platform.signingSha1()) }) { Text("복사") } }
-            }
-            Step(4, "이 화면으로 돌아와 연결합니다.", "위 \"구글 드라이브 연결\"을 누르면 구글 계정 선택·허용 화면이 뜹니다. \"Google에서 확인하지 않은 앱\" 경고가 나오면 내가 직접 만든 앱이라 정상이에요. \"고급\"을 눌러 계속 진행하세요.")
-            HorizontalDivider()
-            Hint("연결이 안 될 때: ① 3번의 패키지 이름·SHA-1이 이 화면의 값과 같은지 ② 5번 테스트 사용자에 지금 선택한 구글 계정이 들어 있는지 ③ Drive API를 \"사용\"으로 켰는지 확인하세요.")
-        }
     }
-}
-
-@Composable
-private fun Step(n: Int, title: String, body: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("$n. $title", fontWeight = FontWeight.SemiBold)
-        Hint(body)
+    if (showAdopt) {
+        var pw by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAdopt = false },
+            title = { Text("클라우드 보관소와 합치기") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Hint("클라우드 보관소의 마스터 비밀번호를 입력하세요. 이 휴대폰의 계정은 합쳐지고, 비밀번호는 클라우드 보관소의 비밀번호로 바뀝니다.")
+                    Field(pw, { pw = it }, "클라우드 보관소의 마스터 비밀번호", password = true)
+                }
+            },
+            confirmButton = { TextButton({ vm.cloudAdopt(pw); pw = ""; showAdopt = false }) { Text("합치기") } },
+            dismissButton = { TextButton({ showAdopt = false }) { Text("취소") } },
+        )
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -39,7 +40,7 @@ fun OtpApp(vm: AppViewModel) {
         val snack = remember { SnackbarHostState() }
         LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
         LaunchedEffect(vm.screen) { while (vm.screen == Screen.Main) { vm.refreshRows(); delay(1000) } } // 1초마다 번호·남은 시간 갱신
-        Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { pad ->
+        Scaffold(containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { pad ->
             Box(Modifier.padding(pad).fillMaxSize()) {
                 when (vm.screen) {
                     Screen.Welcome -> WelcomeScreen(vm)
@@ -47,6 +48,8 @@ fun OtpApp(vm: AppViewModel) {
                     Screen.Main -> MainScreen(vm)
                 }
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+                // 에러·안내 메시지는 화면 하단 버튼에 가리지 않게 상단에 띄운다
+                SnackbarHost(snack, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp))
             }
         }
         if (vm.pendingBackupText != null) BackupPasswordDialog(vm)
@@ -61,16 +64,16 @@ fun WelcomeScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("OTP Vault", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Hint("서버 없이 이 휴대폰 안에서 OTP(일회용 인증번호)를 암호화해 보관합니다.")
+        Section("구글 드라이브에서 가져오기") {
+            Hint("PC 확장프로그램에서 \"클라우드 연결\"을 켜 두었다면 여기서 가져오세요. 새 보관소를 만들지 않아도 됩니다. 클라우드 보관소의 마스터 비밀번호가 이 휴대폰의 비밀번호가 됩니다.")
+            Field(cloudPw, { cloudPw = it }, "클라우드 보관소의 마스터 비밀번호", password = true)
+            Button({ vm.restoreFromCloud(cloudPw); cloudPw = "" }, Modifier.fillMaxWidth()) { Text("구글 드라이브에서 가져오기") }
+        }
         Section("새 보관소 만들기") {
             Hint("마스터 비밀번호를 잊으면 개발자도 복구할 수 없습니다. 반드시 안전한 곳에 따로 적어 두세요. 데이터는 이 휴대폰 안에만 암호화되어 저장되며, 클라우드 연결을 켜지 않는 한 어디로도 전송되지 않습니다.")
             Field(pw, { pw = it }, "마스터 비밀번호 (10자 이상)", password = true)
             Field(pw2, { pw2 = it }, "비밀번호 확인", password = true)
             Button({ vm.createVault(pw, pw2); pw = ""; pw2 = "" }, Modifier.fillMaxWidth()) { Text("보관소 만들기") }
-        }
-        Section("구글 드라이브에서 가져오기") {
-            Hint("PC 확장프로그램에서 \"클라우드 연결\"을 켜 두었다면, 새 보관소를 만들지 말고 여기서 가져오세요. 그 보관소의 마스터 비밀번호가 이 휴대폰의 비밀번호가 됩니다. (처음이라면 로그인 후 \"클라우드\" 탭의 안내에 따라 구글 설정을 먼저 해야 합니다)")
-            Field(cloudPw, { cloudPw = it }, "클라우드 보관소의 마스터 비밀번호", password = true)
-            Button({ vm.restoreFromCloud(cloudPw); cloudPw = "" }, Modifier.fillMaxWidth()) { Text("구글 드라이브에서 가져오기") }
         }
         Section("백업 파일로 복원") {
             Hint("이전에 내보낸 백업 파일과 그 비밀번호로 계정을 되돌립니다. 이 비밀번호가 새 보관소의 마스터 비밀번호가 됩니다.")
