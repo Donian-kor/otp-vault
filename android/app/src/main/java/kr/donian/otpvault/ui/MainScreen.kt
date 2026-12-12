@@ -51,7 +51,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.foundation.layout.heightIn
+import kr.donian.otpvault.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -299,6 +302,7 @@ fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
 fun SettingsTab(vm: AppViewModel) {
     var showPw by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("설정", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Section("잠금") {
@@ -339,10 +343,60 @@ fun SettingsTab(vm: AppViewModel) {
             val uriHandler = LocalUriHandler.current
             TextButton({ uriHandler.openUri(PRIVACY_POLICY_URL) }) { Text("개인정보처리방침") }
             Text("© 2026 Donian. All rights reserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ showLicenses = true }) { Text("오픈소스 라이선스") }
         }
     }
     if (showPw) ChangePasswordDialog(vm) { showPw = false }
     if (showDelete) DeleteVaultDialog(vm) { showDelete = false }
+    if (showLicenses) LicensesDialog { showLicenses = false }
+}
+
+// 앱에 포함된 오픈소스 라이브러리와 라이선스 전문
+@Composable
+private fun LicensesDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var fullText by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun rawText(resId: Int): String = context.resources.openRawResource(resId).bufferedReader().use { it.readText() }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("오픈소스 라이선스") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LicenseRow("OTP Vault (이 앱)", "© 2026 Donian-kor · MIT License") { fullText = "MIT License" to rawText(R.raw.mit) }
+                LicenseRow("AndroidX · Jetpack Compose", "© The Android Open Source Project · Apache License 2.0") { fullText = "Apache License 2.0" to rawText(R.raw.apache_2_0) }
+                LicenseRow("Kotlin · kotlinx.coroutines", "© JetBrains s.r.o. and contributors · Apache License 2.0") { fullText = "Apache License 2.0" to rawText(R.raw.apache_2_0) }
+                LicenseRow("OkHttp", "© Square, Inc. · Apache License 2.0") { fullText = "Apache License 2.0" to rawText(R.raw.apache_2_0) }
+                Column {
+                    Text("Google Play Services (로그인·QR 스캐너)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    Text("Google 이용약관이 적용됩니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton({ uriHandler.openUri("https://policies.google.com/terms") }) { Text("Google 약관 보기") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("닫기") } },
+    )
+    fullText?.let { (title, body) ->
+        AlertDialog(
+            onDismissRequest = { fullText = null },
+            title = { Text(title) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(body, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton({ fullText = null }) { Text("닫기") } },
+        )
+    }
+}
+
+@Composable
+private fun LicenseRow(name: String, desc: String, onFullText: () -> Unit) {
+    Column {
+        Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onFullText) { Text("전문 보기") }
+    }
 }
 
 @Composable
