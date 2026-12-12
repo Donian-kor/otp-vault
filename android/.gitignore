@@ -1,14 +1,4 @@
-*.iml
-.gradle/
-/local.properties
-/.idea/
-.DS_Store
-/build/
-/app/build/
-/captures/
-.externalNativeBuild/
+# 공통 규칙은 저장소 루트의 .gitignore를 따른다. 안드로이드 전용 예외만 둔다.
 .cxx/
-# 서명 키와 비밀번호는 절대 올리지 않는다
-*.jks
-*.keystore
-signing.properties
+.externalNativeBuild/
+captures/
