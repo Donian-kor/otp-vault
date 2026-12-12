@@ -82,7 +82,10 @@ fun WelcomeScreen(vm: AppViewModel) {
             Hint("이전에 내보낸 백업 파일과 그 비밀번호로 계정을 되돌립니다. 이 비밀번호가 새 보관소의 마스터 비밀번호가 됩니다.")
             Button({ vm.pickBackup(true) }, Modifier.fillMaxWidth()) { Text("백업 파일 고르기") }
         }
-        TextButton({ uriHandler.openUri(PRIVACY_POLICY_URL) }, Modifier.fillMaxWidth()) { Text("개인정보처리방침") }
+        Column {
+            TextButton({ uriHandler.openUri(PRIVACY_POLICY_URL) }) { Text("개인정보처리방침") }
+            Text("© Donian", Modifier.padding(start = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -90,15 +93,20 @@ fun WelcomeScreen(vm: AppViewModel) {
 fun UnlockScreen(vm: AppViewModel) {
     val uriHandler = LocalUriHandler.current
     var pw by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Text("OTP Vault", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Hint("마스터 비밀번호를 입력해 잠금을 해제하세요.")
-        Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Field(pw, { pw = it }, "마스터 비밀번호", password = true)
-            Button({ vm.unlock(pw); pw = "" }, Modifier.fillMaxWidth()) { Text("잠금 해제") }
-            if (vm.platform.biometricEnrolled()) TextButton({ vm.unlockWithBiometric() }, Modifier.fillMaxWidth()) { Text("지문으로 잠금 해제") }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
+            Text("OTP Vault", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Hint("마스터 비밀번호를 입력해 잠금을 해제하세요.")
+            Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Field(pw, { pw = it }, "마스터 비밀번호", password = true)
+                Button({ vm.unlock(pw); pw = "" }, Modifier.fillMaxWidth()) { Text("잠금 해제") }
+                if (vm.platform.biometricEnrolled()) TextButton({ vm.unlockWithBiometric() }, Modifier.fillMaxWidth()) { Text("지문으로 잠금 해제") }
+            }
         }
-        TextButton({ uriHandler.openUri(PRIVACY_POLICY_URL) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("개인정보처리방침") }
+        Column(Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(16.dp)) {
+            TextButton({ uriHandler.openUri(PRIVACY_POLICY_URL) }) { Text("개인정보처리방침") }
+            Text("© Donian", Modifier.padding(start = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

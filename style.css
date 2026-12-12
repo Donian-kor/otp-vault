@@ -169,7 +169,9 @@ body[data-mode=page]{font-size:15px}
 .nav:hover .pill{background:var(--side-hover);color:var(--side-on)}
 .nav.on{color:var(--side-on);font-weight:600}
 .nav.on .pill{background:var(--side-pill);color:var(--side-accent)}
-.side-foot{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--side-ink)}
+.side-foot{margin-top:auto;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding-left:14px;font-size:11px;color:var(--side-ink)}
+.side-foot a{color:var(--side-ink);text-decoration:none}
+.side-foot a:hover{text-decoration:underline}
 .side .ib{color:var(--side-ink)}
 .side .ib:hover{background:var(--side-hover);color:var(--side-on)}
 

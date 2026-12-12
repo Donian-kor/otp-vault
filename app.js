@@ -501,7 +501,7 @@ function frame(active, ...children) {
   const side = h('aside', { class: 'side' },
     h('div', { class: 'side-brand', title: 'OTP Vault' }, h('img', { src: LOGO, alt: 'OTP Vault', width: '40', height: '40' }), version() ? h('span', { class: 'ver' }, 'v' + version()) : null),
     h('nav', {}, NAV.map(([key, label, ic, go]) => h('button', { class: 'nav' + (key === active ? ' on' : ''), title: label, 'aria-current': key === active ? 'page' : 'false', onclick: go }, h('span', { class: 'pill' }, icon(ic)), label))),
-    h('div', { class: 'side-foot' }, h('span', {}, `계정 ${session ? session.accounts.length : 0}개`), ib('lock', '잠금', lock)));
+    h('div', { class: 'side-foot' }, h('span', {}, `계정 ${session ? session.accounts.length : 0}개`), ib('lock', '잠금', lock), h('a', { href: 'https://sites.google.com/view/donian-privacy/', target: '_blank', rel: 'noopener noreferrer' }, '개인정보처리방침'), h('span', {}, '© Donian')));
   root.append(h('div', { class: 'shell' }, side, h('main', { class: 'main' }, ...body)));
 }
 const authBrand = () => h('div', { class: 'auth-brand' }, h('img', { src: LOGO, alt: 'OTP Vault', width: '56', height: '56' }), h('h1', {}, 'OTP Vault'), version() ? h('span', { class: 'ver' }, 'v' + version()) : null);
