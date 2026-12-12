@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.core.content.edit
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.window.layout.FoldingFeature
@@ -40,7 +41,7 @@ class MainActivity : FragmentActivity() {
             WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity).collect { info ->
                 val folding = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
                 if (folding != null) {
-                    if (!prefs.getBoolean("sawFoldable", false)) prefs.edit().putBoolean("sawFoldable", true).apply()
+                    if (!prefs.getBoolean("sawFoldable", false)) prefs.edit { putBoolean("sawFoldable", true) }
                 } else if (prefs.getBoolean("sawFoldable", false)) {
                     finish()
                 }

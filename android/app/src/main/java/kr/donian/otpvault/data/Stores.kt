@@ -1,7 +1,7 @@
 package kr.donian.otpvault.data
 
-import android.annotation.SuppressLint
 import android.content.Context
+import androidx.core.content.edit
 import kr.donian.otpvault.core.EngineSettings
 import kr.donian.otpvault.core.SettingsStore
 import kr.donian.otpvault.core.VaultFileStore
@@ -30,11 +30,16 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
         lastBackupAt = p.getLong("lastBackupAt", 0), cloudReplacePending = p.getBoolean("cloudReplacePending", false),
         passwordChangedAt = p.getLong("passwordChangedAt", 0),
     )
-    @SuppressLint("ApplySharedPref") // 의도적으로 동기 저장한다 (위 주석 참고)
     override fun save(s: EngineSettings) {
         // 작은 설정이라 바로 디스크에 쓴다. (켜고 바로 종료해도 클라우드 교체 대기 표시가 남아야 한다)
-        p.edit().putInt("autoLockMin", s.autoLockMin).putInt("biometricDays", s.biometricDays).putBoolean("cloudEnabled", s.cloudEnabled)
-            .putLong("cloudLastSync", s.cloudLastSync).putLong("lastBackupAt", s.lastBackupAt).putBoolean("cloudReplacePending", s.cloudReplacePending)
-            .putLong("passwordChangedAt", s.passwordChangedAt).commit()
+        p.edit(commit = true) {
+            putInt("autoLockMin", s.autoLockMin)
+            putInt("biometricDays", s.biometricDays)
+            putBoolean("cloudEnabled", s.cloudEnabled)
+            putLong("cloudLastSync", s.cloudLastSync)
+            putLong("lastBackupAt", s.lastBackupAt)
+            putBoolean("cloudReplacePending", s.cloudReplacePending)
+            putLong("passwordChangedAt", s.passwordChangedAt)
+        }
     }
 }

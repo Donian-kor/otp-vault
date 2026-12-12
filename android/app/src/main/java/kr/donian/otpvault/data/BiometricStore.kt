@@ -1,6 +1,7 @@
 package kr.donian.otpvault.data
 
 import android.content.Context
+import androidx.core.content.edit
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
@@ -38,7 +39,7 @@ class BiometricStore(private val context: Context) {
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
         try { val ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); ks.deleteEntry(alias) } catch (_: Exception) { }
     }
 
@@ -61,7 +62,10 @@ class BiometricStore(private val context: Context) {
             prompt(activity, cipher, "지문으로 잠금 해제 설정", { c ->
                 try {
                     val ct = c.doFinal(secret)
-                    prefs.edit().putString("iv", Base64.encodeToString(c.iv, Base64.NO_WRAP)).putString("ct", Base64.encodeToString(ct, Base64.NO_WRAP)).apply()
+                    prefs.edit {
+                        putString("iv", Base64.encodeToString(c.iv, Base64.NO_WRAP))
+                        putString("ct", Base64.encodeToString(ct, Base64.NO_WRAP))
+                    }
                     onDone(null)
                 } catch (e: Exception) { clear(); onDone(e.message ?: "저장하지 못했습니다.") }
             }, { msg -> clear(); onDone(msg) })
