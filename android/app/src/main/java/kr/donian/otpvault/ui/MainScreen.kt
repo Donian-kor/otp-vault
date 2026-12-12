@@ -320,6 +320,13 @@ fun SettingsTab(vm: AppViewModel) {
         Section("보안") {
             Button({ showPw = true }, Modifier.fillMaxWidth()) { Text("마스터 비밀번호 변경") }
             OutlinedButton({ showDelete = true }, Modifier.fillMaxWidth()) { Text("보관소 영구 삭제", color = MaterialTheme.colorScheme.error) }
+            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(12.dp)) {
+                Text(
+                    "중요: 마스터 비밀번호를 잃어버리면 복구할 수 없습니다. 개발자도 모르고, 구글 드라이브 동기화를 해도 비밀번호를 모르면 앱에 로그인할 수 없습니다. 마스터 비밀번호는 잃어버리지 않게 안전한 곳에 따로 기록해 두세요.",
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
             Hint("화면 캡처와 최근 앱 미리보기에는 OTP 번호가 보이지 않게 막아 두었습니다. 복사한 번호는 30초 뒤 클립보드에서 지워집니다.")
         }
         Section("정보") {
