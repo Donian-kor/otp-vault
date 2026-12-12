@@ -52,5 +52,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:22.0.0")          // 구글 드라이브 접근 허용(AuthorizationClient)
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")   // QR 스캔 (카메라 권한 불필요)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")                         // 드라이브 통신
+    implementation("androidx.window:window:1.3.0")                                // 폴드 상태 감지
     testImplementation("junit:junit:4.13.2")
 }
