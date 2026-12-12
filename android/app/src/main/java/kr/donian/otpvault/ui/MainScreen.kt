@@ -338,7 +338,7 @@ fun SettingsTab(vm: AppViewModel) {
             Hint("OTP Vault 0.12.1 · MIT 라이선스 · 외부 서버 없음: 클라우드 연결을 켜지 않는 한 어떤 데이터도 인터넷으로 보내지 않습니다. (켜면 암호화된 보관소만 내 구글 드라이브로)")
             val uriHandler = LocalUriHandler.current
             TextButton({ uriHandler.openUri(PRIVACY_POLICY_URL) }) { Text("개인정보처리방침") }
-            Text("© Donian", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("© 2026 Donian. All rights reserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (showPw) ChangePasswordDialog(vm) { showPw = false }

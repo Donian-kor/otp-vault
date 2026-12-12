@@ -495,14 +495,15 @@ function head(titleText, subtitle, actions = [], brand = false) {
 }
 const NAV = [['list', '계정', 'vpn_key', () => viewList()], ['add', '계정 추가', 'add', () => viewAdd()], ['general', '설정', 'settings', () => viewSettings('general')],
   ['backup', '백업·복원', 'swap_vert', () => viewSettings('backup')], ['cloud', '클라우드 연결', 'cloud', () => viewSettings('cloud')], ['security', '보안', 'security', () => viewSettings('security')], ['diag', '자가 진단', 'task_alt', () => viewSettings('diag')]];
+const pageFoot = () => h('div', { class: 'foot' }, h('a', { href: 'https://sites.google.com/view/donian-privacy/', target: '_blank', rel: 'noopener noreferrer' }, '개인정보처리방침'), h('span', {}, '© 2026 Donian. All rights reserved.'));
 function frame(active, ...children) {
   const body = children.flat().filter(Boolean);
   if (mode !== 'page') return root.append(...body);
   const side = h('aside', { class: 'side' },
     h('div', { class: 'side-brand', title: 'OTP Vault' }, h('img', { src: LOGO, alt: 'OTP Vault', width: '40', height: '40' }), version() ? h('span', { class: 'ver' }, 'v' + version()) : null),
     h('nav', {}, NAV.map(([key, label, ic, go]) => h('button', { class: 'nav' + (key === active ? ' on' : ''), title: label, 'aria-current': key === active ? 'page' : 'false', onclick: go }, h('span', { class: 'pill' }, icon(ic)), label))),
-    h('div', { class: 'side-foot' }, h('span', {}, `계정 ${session ? session.accounts.length : 0}개`), ib('lock', '잠금', lock), h('a', { href: 'https://sites.google.com/view/donian-privacy/', target: '_blank', rel: 'noopener noreferrer' }, '개인정보처리방침'), h('span', {}, '© Donian')));
-  root.append(h('div', { class: 'shell' }, side, h('main', { class: 'main' }, ...body)));
+    h('div', { class: 'side-foot' }, h('span', {}, `계정 ${session ? session.accounts.length : 0}개`), ib('lock', '잠금', lock)));
+  root.append(h('div', { class: 'shell' }, side, h('main', { class: 'main' }, ...body, pageFoot())));
 }
 const authBrand = () => h('div', { class: 'auth-brand' }, h('img', { src: LOGO, alt: 'OTP Vault', width: '56', height: '56' }), h('h1', {}, 'OTP Vault'), version() ? h('span', { class: 'ver' }, 'v' + version()) : null);
 
@@ -555,7 +556,7 @@ function viewCreate() {
   const warn = h('div', { class: 'warn' }, '마스터 비밀번호를 잊으면 개발자도 복구할 수 없습니다. 반드시 안전한 곳에 따로 적어 두세요. 모든 데이터는 이 브라우저 안에만 암호화되어 저장되며, 클라우드 동기화를 켜지 않는 한 어디로도 전송되지 않습니다.');
   if (mode === 'page') {
     root.append(h('div', { class: 'auth' }, authBrand(), h('div', { class: 'auth-grid' },
-      cloudRestoreBox(), h('section', { class: 'card' }, h('h2', {}, '새 보관소 만들기'), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out), restoreBox())));
+      cloudRestoreBox(), h('section', { class: 'card' }, h('h2', {}, '새 보관소 만들기'), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out), restoreBox()), pageFoot()));
     return;
   }
   root.append(h('div', { class: 'top' }, title()), warn, field('마스터 비밀번호 (10자 이상)', pw), field('비밀번호 확인', pw2), btn, out,
@@ -593,7 +594,7 @@ function viewUnlock(env) {
   const forgot = h('details', {}, h('summary', {}, '비밀번호를 잊었나요?'),
     h('p', { class: 'hint' }, '비밀번호를 복구할 방법은 없습니다. 이 보관소를 삭제하면 이 브라우저에 저장된 OTP가 모두 사라집니다. 백업 파일과 그 비밀번호가 있다면 삭제 후 관리 페이지에서 복원할 수 있습니다.'),
     field('계속하려면 "삭제"를 입력', sure), del);
-  if (mode === 'page') root.append(h('div', { class: 'auth narrow' }, authBrand(), h('section', { class: 'card' }, h('h2', {}, '잠금 해제'), field('마스터 비밀번호', pw), btn, out, forgot)));
+  if (mode === 'page') root.append(h('div', { class: 'auth narrow' }, authBrand(), h('section', { class: 'card' }, h('h2', {}, '잠금 해제'), field('마스터 비밀번호', pw), btn, out, forgot), pageFoot()));
   else root.append(h('div', { class: 'top' }, title()), field('마스터 비밀번호', pw), btn, out, forgot);
   pw.focus();
 }
