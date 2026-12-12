@@ -49,6 +49,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val cloudEnabled: Boolean get() { settingsVersion; return engine.settings.cloudEnabled }
     val lastSync: Long get() { settingsVersion; return engine.settings.cloudLastSync }
     val lastBackup: Long get() { settingsVersion; return engine.settings.lastBackupAt }
+    val passwordChangedAt: Long get() { settingsVersion; return engine.settings.passwordChangedAt }
     private fun settingsChanged() { engine.saveSettings(); settingsVersion++ }
 
     private fun say(text: String) { messages.tryEmit(text) }
@@ -148,8 +149,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 백업 파일 (이 컴퓨터가 아니라 "이 휴대폰"에 파일로 저장. 클라우드 동기화와는 별개)
     fun exportBackup() = task {
-        val (name, text) = work { engine.exportBackup() }; settingsChanged()
-        platform.saveFile(name, text) { err -> say(err ?: "백업 파일을 저장했습니다."); settingsChanged() }
+        val (name, text) = work { engine.exportBackup() }
+        platform.saveFile(name, text) { err ->
+            if (err == null) { engine.settings.lastBackupAt = System.currentTimeMillis(); settingsChanged() }
+            say(err ?: "백업 파일을 저장했습니다.")
+        }
     }
     fun pickBackup(forRestore: Boolean) = platform.openFile { text, err ->
         if (err != null) say(err) else if (text != null) { pendingBackupForRestore = forRestore; pendingBackupText = text }
@@ -181,7 +185,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 settingsChanged()
                 cloudNote = if (ok) " 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다." else " 클라우드 보관소는 아직 교체하지 못했습니다. 클라우드 연결 화면에서 \"지금 동기화\"를 눌러 마무리하세요."
             }
-            say("비밀번호를 바꿨습니다." + cloudNote); onDone()
+            say("비밀번호를 바꿨습니다." + cloudNote); exportBackup(); onDone() // 새 비밀번호로 백업을 바로 만든다 (이전 백업은 이전 비밀번호로만 열림)
         }
     }
     fun deleteVault() = task {

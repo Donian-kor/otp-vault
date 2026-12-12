@@ -320,6 +320,18 @@ fun SettingsTab(vm: AppViewModel) {
         Section("보안") {
             Button({ showPw = true }, Modifier.fillMaxWidth()) { Text("마스터 비밀번호 변경") }
             OutlinedButton({ showDelete = true }, Modifier.fillMaxWidth()) { Text("보관소 영구 삭제", color = MaterialTheme.colorScheme.error) }
+            if (vm.passwordChangedAt > 0L && vm.passwordChangedAt > vm.lastBackup) {
+                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "비밀번호를 바꾼 뒤 아직 백업을 만들지 않았습니다. 지금 백업을 만들어 안전한 곳에 보관하세요. 백업 파일은 현재 비밀번호로 열립니다.",
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Button({ vm.exportBackup() }, Modifier.fillMaxWidth()) { Text("지금 백업 만들기") }
+                    }
+                }
+            }
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(12.dp)) {
                 Text(
                     "중요: 마스터 비밀번호를 잃어버리면 복구할 수 없습니다. 개발자도 모르고, 구글 드라이브 동기화를 해도 비밀번호를 모르면 앱에 로그인할 수 없습니다. 마스터 비밀번호는 잃어버리지 않게 안전한 곳에 따로 기록해 두세요.",

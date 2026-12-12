@@ -17,6 +17,7 @@ class EngineSettings(
     var cloudLastSync: Long = 0,
     var lastBackupAt: Long = 0,
     var cloudReplacePending: Boolean = false, // 비밀번호를 바꾼 뒤 클라우드 교체에 실패한 경우 다음 동기화에서 마무리
+    var passwordChangedAt: Long = 0,          // 마지막 비밀번호 변경 시각. 이보다 늦게 백업했으면 백업이 낡은 것
 )
 
 class CloudInfo(val exists: Boolean, val sameVault: Boolean, val accountCount: Int, val modifiedTime: String?, val size: String?)
@@ -69,6 +70,7 @@ class AppEngine(private val files: VaultFileStore, private val settingsStore: Se
         if (new.length < 10) throw VaultException("새 마스터 비밀번호는 10자 이상이어야 합니다.")
         val (env, key) = Crypto.createVault(new, s.data.toPayload())
         s.key.fill(0); s.key = key; s.kdf = env.kdf; files.write(env.toJson()) // 새 salt 로 다시 암호화
+        settings.passwordChangedAt = clock(); saveSettings()
     }
 
     // ---------- 계정 ----------
@@ -106,7 +108,7 @@ class AppEngine(private val files: VaultFileStore, private val settingsStore: Se
     // 백업은 "지금 이 순간의 사본"을 파일로 만든 것. 클라우드 동기화와는 별개다.
     @Synchronized fun exportBackup(): Pair<String, String> {
         val s = need(); val d = Date(clock()); val name = "otp-vault-backup-" + SimpleDateFormat("yyyyMMdd", Locale.US).format(d) + ".json"
-        settings.lastBackupAt = clock(); saveSettings()
+        // 마지막 백업 시각은 화면 쪽이 실제 저장이 끝났을 때 기록한다. (취소해도 백업한 것으로 치지 않기 위해)
         return name to s.seal("otp-vault-backup", withDeleted = false).toJson()
     }
 

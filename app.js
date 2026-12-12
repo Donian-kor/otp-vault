@@ -17,7 +17,7 @@ import { scanQr } from './qrscan.js';
 const mode = document.body.dataset.mode; // 'popup' | 'page'
 const root = document.getElementById('app');
 const MAX_FILE = 5 * 1024 * 1024;
-const DEFAULTS = { autoLockMin: 5, sortMode: 'name', keepUnlocked: 'off', backupRemind: '7d', lastBackupAt: null, dirtySince: null, theme: 'light', cloudEnabled: false, googleClientId: '', cloudLastSync: null, cloudReplacePending: false };
+const DEFAULTS = { autoLockMin: 5, sortMode: 'name', keepUnlocked: 'off', backupRemind: '7d', lastBackupAt: null, dirtySince: null, theme: 'light', cloudEnabled: false, googleClientId: '', cloudLastSync: null, cloudReplacePending: false, passwordChangedAt: null };
 const REMIND_DAYS = { '3d': 3, '7d': 7, '30d': 30 };
 const KEEP_MS = { '1h': 3600e3, '8h': 8 * 3600e3, '3d': 3 * 86400e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3 };
 let session = null;            // { key, kdf, accounts } — 잠금 해제 중에만 메모리에 존재
@@ -200,7 +200,7 @@ async function loadSettings() {
   if (!['name', 'custom'].includes(settings.sortMode)) settings.sortMode = DEFAULTS.sortMode;
   if (!['off', 'browser', '1h', '8h', '3d', '7d', '30d'].includes(settings.keepUnlocked)) settings.keepUnlocked = DEFAULTS.keepUnlocked;
   if (!['off', '3d', '7d', '30d'].includes(settings.backupRemind)) settings.backupRemind = DEFAULTS.backupRemind;
-  for (const k of ['lastBackupAt', 'dirtySince']) if (!Number.isFinite(settings[k])) settings[k] = null;
+  for (const k of ['lastBackupAt', 'dirtySince', 'passwordChangedAt']) if (!Number.isFinite(settings[k])) settings[k] = null;
   if (!['light', 'dark', 'auto'].includes(settings.theme)) settings.theme = DEFAULTS.theme;
   settings.cloudEnabled = settings.cloudEnabled === true; settings.cloudReplacePending = settings.cloudReplacePending === true;
   if (typeof settings.googleClientId !== 'string') settings.googleClientId = '';
@@ -870,6 +870,13 @@ function viewSettings(section = 'general') {
   const cur = h('input', { type: 'password', autocomplete: 'current-password' });
   const n1 = h('input', { type: 'password', autocomplete: 'new-password' }), n2 = h('input', { type: 'password', autocomplete: 'new-password' });
   const pwOut = h('div'), expOut = h('div'), impOut = h('div');
+  const makeBackupDownload = async () => {
+    const env = await seal(session.key, { format: 'otp-vault-backup', kdf: session.kdf }, { accounts: session.accounts });
+    const d = new Date(), p = (x) => String(x).padStart(2, '0'), name = `otp-vault-backup-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`;
+    download(name, JSON.stringify(env, null, 2));
+    await markBackedUp();
+    return name;
+  };
   const pwBtn = h('button', { onclick: async () => {
     pwBtn.disabled = true; show(pwOut, '변경하는 중입니다... (1~2초)', 'ok');
     try {
@@ -883,13 +890,19 @@ function viewSettings(section = 'general') {
       const { env, key } = await createVault(n1.value, { accounts: session.accounts, deleted: session.deleted || [] }, 'otp-vault', wantsRemember()); // 새 salt로 다시 암호화
       markOwn(env); await storage.set('vault', env); session.key = key; session.kdf = env.kdf;
       await forget(); await remember();
+      settings.passwordChangedAt = Date.now(); await saveSettings();
       let cloudNote = '';
       if (settings.cloudEnabled) { // 클라우드 보관소도 새 비밀번호로 교체. 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력한다
         try { await replaceRemote(session, makeProvider(false)); settings.cloudLastSync = Date.now(); } catch { settings.cloudReplacePending = true; cloudNote = ' 클라우드 보관소는 아직 교체하지 못했습니다. "클라우드 연결" 메뉴에서 "지금 동기화"를 눌러 마무리하세요.'; }
         await saveSettings();
       }
       cur.value = n1.value = n2.value = '';
-      report(pwOut, true, '비밀번호를 바꿨습니다', '이전에 만든 백업 파일은 이전 비밀번호로 암호화되어 있으니 새 백업을 만들어 두세요.' + (settings.cloudEnabled && !cloudNote ? ' 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다.' : '') + cloudNote);
+      try {
+        const name = await makeBackupDownload();
+        report(pwOut, true, '비밀번호를 바꿨습니다', `새 비밀번호로 백업 파일을 만들었습니다: ${name}. 안전한 곳에 보관하세요. 이전 백업은 이전 비밀번호로 암호화되어 있습니다.` + (settings.cloudEnabled && !cloudNote ? ' 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다.' : '') + cloudNote);
+      } catch {
+        report(pwOut, true, '비밀번호를 바꿨습니다', '백업을 만들지 못했습니다. 지금 "백업·복원" 메뉴에서 백업을 만들어 두세요. 이전 백업은 이전 비밀번호로 암호화되어 있습니다.' + (settings.cloudEnabled && !cloudNote ? ' 다른 기기는 다음 동기화 때 새 비밀번호를 한 번 입력하면 됩니다.' : '') + cloudNote);
+      }
     } catch (e) { report(pwOut, false, '비밀번호를 바꾸지 못했습니다', e.message); }
     pwBtn.disabled = false;
   } }, '비밀번호 변경');
@@ -898,10 +911,7 @@ function viewSettings(section = 'general') {
   const policy = h('select', {}, h('option', { value: 'skip' }, '건너뛰기 (기존 유지)'), h('option', { value: 'replace' }, '덮어쓰기 (백업 값으로 교체)'));
   const exportBtn = h('button', { class: 'primary', onclick: async () => {
     try {
-      const env = await seal(session.key, { format: 'otp-vault-backup', kdf: session.kdf }, { accounts: session.accounts });
-      const d = new Date(), p = (x) => String(x).padStart(2, '0'), name = `otp-vault-backup-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`;
-      download(name, JSON.stringify(env, null, 2));
-      await markBackedUp();
+      const name = await makeBackupDownload();
       report(expOut, true, '백업 파일을 저장했습니다', `파일 이름: ${name} (브라우저의 다운로드 폴더를 확인하세요). 계정 ${session.accounts.length}개가 들어 있고 현재 마스터 비밀번호로 암호화되어 있습니다.`);
     } catch (e) { report(expOut, false, '백업 파일을 만들지 못했습니다', e.message); }
   } }, '암호화 백업 내보내기');
@@ -948,7 +958,7 @@ function viewSettings(section = 'general') {
           field('백업 파일', file), field('백업 비밀번호', bpw), field('같은 서비스·계정 이름이 있을 때', policy), importBtn, impOut))),
     security: () => frame('security', head('보안', '마스터 비밀번호를 바꾸고, 이 프로그램이 지켜 주는 것과 못 막는 것을 확인합니다.'),
       h('div', { class: 'cards' },
-        card('마스터 비밀번호 변경', settings.cloudEnabled ? h('div', { class: 'warn' }, '중요: 클라우드 보관소의 비밀번호는 마지막으로 비밀번호를 바꾼 기기의 비밀번호와 동일합니다. 지금 바꾸면 클라우드 보관소도 이 비밀번호로 교체되며, 다른 기기는 다음 동기화 때 이 새 비밀번호를 한 번 입력해야 열립니다. 다른 기기에서 쓰는 비밀번호를 모른다면 바꾸지 마세요.') : null, field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut),
+        card('마스터 비밀번호 변경', settings.cloudEnabled ? h('div', { class: 'warn' }, '중요: 클라우드 보관소의 비밀번호는 마지막으로 비밀번호를 바꾼 기기의 비밀번호와 동일합니다. 지금 바꾸면 클라우드 보관소도 이 비밀번호로 교체되며, 다른 기기는 다음 동기화 때 이 새 비밀번호를 한 번 입력해야 열립니다. 다른 기기에서 쓰는 비밀번호를 모른다면 바꾸지 마세요.') : null, settings.passwordChangedAt > (settings.lastBackupAt || 0) ? h('div', { class: 'warn' }, '비밀번호를 바꾼 뒤 아직 백업을 만들지 않았습니다. 지금 백업을 만들어 안전한 곳에 보관하세요. 백업 파일은 현재 비밀번호로 열립니다.', h('button', { class: 'primary', onclick: () => makeBackupDownload().catch((e) => show(pwOut, e.message)) }, '지금 백업 만들기')) : null, field('현재 비밀번호', cur), field('새 비밀번호 (10자 이상)', n1), field('새 비밀번호 확인', n2), pwBtn, pwOut),
         card('보안 안내', h('div', { class: 'warn' }, '중요: 마스터 비밀번호를 잃어버리면 복구할 수 없습니다. 개발자도 모르고, 구글 드라이브 동기화를 해도 비밀번호를 모르면 앱에 로그인할 수 없습니다. 마스터 비밀번호는 잃어버리지 않게 안전한 곳에 따로 기록해 두세요.'), h('h3', {}, '왜 마스터 비밀번호가 중요한가요?'),
           h('ul', { class: 'plain' },
             h('li', {}, '보관소는 마스터 비밀번호로 만든 키로 암호화됩니다. 개발자도 이 비밀번호를 모르고, 서버에도 저장되지 않습니다.'),

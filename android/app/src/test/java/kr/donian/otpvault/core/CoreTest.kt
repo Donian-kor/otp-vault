@@ -90,4 +90,22 @@ class CoreTest {
         assertEquals("renamed", m.data.accounts[0].str("label")) // 본문은 updatedAt 큰 쪽
         assertEquals(5L, m.data.accounts[0].long("counter"))     // 카운터는 counterAt 큰 쪽
     }
+
+    @Test fun passwordChangeRecordsTimestampAndExportDoesNotMarkBackup() {
+        class MemFiles(var t: String? = null) : VaultFileStore {
+            override fun read(): String? = t
+            override fun write(text: String) { t = text }
+            override fun delete() { t = null }
+        }
+        class MemSettings(var s: EngineSettings = EngineSettings()) : SettingsStore {
+            override fun load(): EngineSettings = s
+            override fun save(s2: EngineSettings) { s = s2 }
+        }
+        val e = AppEngine(MemFiles(), MemSettings())
+        e.createVault("password1234")
+        e.exportBackup()
+        assertEquals(0L, e.settings.lastBackupAt) // 내보내기 시작만으로 백업한 것으로 치지 않는다
+        e.changePassword("password1234", "newpassword5678")
+        assertTrue(e.settings.passwordChangedAt > 0L)
+    }
 }
