@@ -11,6 +11,7 @@ FILES = [
     "core/crypto.js", "core/diagnostics.js", "core/gdrive.js", "core/migration.js", "core/qr.js",
     "core/screenqr.js", "core/sync.js", "core/totp.js", "core/uri.js",
     "icons/icon16.png", "icons/icon32.png", "icons/icon48.png", "icons/icon128.png",
+    "LICENSE", "THIRD_PARTY_NOTICES.md",
 ]
 
 def png(n):
