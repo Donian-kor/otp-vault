@@ -28,7 +28,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
-const val PRIVACY_POLICY_URL = "https://sites.google.com/view/donian-privacy/"
+const val PRIVACY_POLICY_URL = "https://sites.google.com/view/otpvault"
 
 // 여러 화면이 같이 쓰는 작은 부품
 

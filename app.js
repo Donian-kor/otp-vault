@@ -495,7 +495,7 @@ function head(titleText, subtitle, actions = [], brand = false) {
 }
 const NAV = [['list', '계정', 'vpn_key', () => viewList()], ['add', '계정 추가', 'add', () => viewAdd()], ['general', '설정', 'settings', () => viewSettings('general')],
   ['backup', '백업·복원', 'swap_vert', () => viewSettings('backup')], ['cloud', '클라우드 연결', 'cloud', () => viewSettings('cloud')], ['security', '보안', 'security', () => viewSettings('security')], ['diag', '자가 진단', 'task_alt', () => viewSettings('diag')]];
-const pageFoot = () => h('div', { class: 'foot' }, h('a', { href: 'https://sites.google.com/view/donian-privacy/', target: '_blank', rel: 'noopener noreferrer' }, '개인정보처리방침'), h('span', {}, '© 2026 Donian. All rights reserved.'));
+const pageFoot = () => h('div', { class: 'foot' }, h('a', { href: 'https://sites.google.com/view/otpvault', target: '_blank', rel: 'noopener noreferrer' }, '개인정보처리방침'), h('span', {}, '© 2026 Donian. All rights reserved.'));
 function frame(active, ...children) {
   const body = children.flat().filter(Boolean);
   if (mode !== 'page') return root.append(...body);
