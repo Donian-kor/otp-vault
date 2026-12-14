@@ -22,7 +22,7 @@ object Base32 {
         val out = ArrayList<Byte>()
         for (ch in s) {
             val i = A.indexOf(ch)
-            if (i < 0) throw IllegalArgumentException("사용할 수 없는 문자 '$ch' 가 있습니다. Base32 는 A~Z 와 2~7 만 쓸 수 있어서, 0·1·8·9 는 넣을 수 없습니다. (예: 0→O 아님, 1→I 아님. 서비스가 알려준 비밀키를 그대로 붙여넣으세요)")
+            if (i < 0) throw IllegalArgumentException("사용할 수 없는 문자가 있습니다. 비밀키는 A~Z, 2~7만 가능합니다.")
             v = (v shl 5) or i; bits += 5
             if (bits >= 8) { out.add(((v ushr (bits - 8)) and 255).toByte()); bits -= 8; v = v and ((1 shl bits) - 1) }
         }

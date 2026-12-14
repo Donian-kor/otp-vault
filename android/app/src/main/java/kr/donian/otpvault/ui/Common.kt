@@ -54,11 +54,10 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Mo
     // String 상태만 쓰면 공백을 지우는 순간 키보드의 한글 조합(미완성 글자)도 함께 끊긴다.
     // 조합이 끝난 뒤에는 상태와 같은 텍스트를 유지하되, 조합 중에는 입력기 완성을 먼저 끝낼 때까지
     // 현재 TextFieldValue 를 그대로 쓴다.
-    var fieldValue by remember(value) {
-        mutableStateOf(TextFieldValue(value, TextRange(value.length)))
-    }
+    var state by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val shown = if (state.text == value) state else TextFieldValue(value, TextRange(value.length))
     OutlinedTextField(
-        value = fieldValue,
+        value = shown,
         onValueChange = { v ->
             // 조합 중이면 입력기(삼성 키보드 한글 등)가 보내는 값을 그대로 써야 글자가 조립된다.
             // 조합이 끝난 뒤에만 공백을 지우고, 커서 위치는 줄어든 글자 수만큼 함께 당긴다.
@@ -69,7 +68,7 @@ fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Mo
                     .let { end -> v.text.substring(0, end).count { c -> c.isWhitespace() && (singleLine || c != '\n') } }
                 v.copy(text = cleaned, selection = TextRange((v.selection.start - removedBefore).coerceIn(0, cleaned.length)))
             } else v
-            fieldValue = out
+            state = out
             onChange(out.text)
         },
         label = { Text(label) }, singleLine = singleLine, modifier = modifier.fillMaxWidth(),

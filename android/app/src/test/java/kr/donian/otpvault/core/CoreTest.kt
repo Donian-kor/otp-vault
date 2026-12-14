@@ -102,7 +102,7 @@ class CoreTest {
         try { VaultOps.addManual(s, raw) } catch (e: IllegalArgumentException) { duplicate = true }
         assertTrue("같은 계정은 중복 추가하지 않아야 한다", duplicate)
         var invalid = false
-        try { VaultOps.addManual(s, raw + ("label" to "다른 계정") + ("secret" to "invalid-secret")) }
+        try { VaultOps.addManual(s, raw + ("label" to "다른 계정") + ("secret" to "ABCDEFGH01010101")) }
         catch (e: IllegalArgumentException) { invalid = e.message?.contains("비밀키") == true }
         assertTrue("잘못된 키는 구체적인 오류를 알려야 한다", invalid)
     }

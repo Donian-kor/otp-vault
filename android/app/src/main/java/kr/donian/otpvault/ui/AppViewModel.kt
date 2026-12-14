@@ -91,7 +91,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         task { work { engine.createVault(pw) }; opened() }
     }
     fun unlock(pw: String) = task { work { engine.unlock(pw) }; opened() }
-    fun lock() { syncJob?.cancel(); engine.lock(); rows = emptyList(); screen = Screen.Unlock; tab = 0 }
+    fun lock() {
+        syncJob?.cancel()
+        engine.lock()
+        rows = emptyList()
+        pendingDuplicateImport = null
+        pendingBackupText = null
+        screen = Screen.Unlock
+        tab = 0
+    }
 
     fun unlockWithBiometric() {
         if (!platform.biometricEnrolled()) { say("지문 잠금 해제가 설정되어 있지 않습니다. 비밀번호로 열고 설정에서 켜세요."); return }
