@@ -24,6 +24,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kr.donian.otpvault.core.CloudError
+import java.io.IOException
 import java.security.MessageDigest
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -111,7 +112,13 @@ class AndroidPlatform(private val activity: FragmentActivity) : Platform {
     private val createDoc = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val text = pendingText; val done = pendingSave; pendingText = null; pendingSave = null
         if (uri == null || text == null) done?.invoke("저장을 취소했습니다.")
-        else try { activity.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }; done?.invoke(null) }
+        else try {
+            // "wt"는 새 내용만 앞부분에 쓰고 예전 파일의 남은 뒷부분이 남는 경우를 막기 위해
+            // 기존 파일을 명시적으로 잘라쓰도록 하는 모드다.
+            val out = activity.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("저장할 파일을 열지 못했습니다. 다시 시도해 주세요.")
+            out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            done?.invoke(null)
+        }
         catch (e: Exception) { done?.invoke(e.message ?: "저장하지 못했습니다.") }
     }
     override fun saveFile(name: String, text: String, onDone: (String?) -> Unit) { pendingText = text; pendingSave = onDone; externalFlow = true; createDoc.launch(name) }
