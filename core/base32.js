@@ -8,7 +8,7 @@ export function decodeBase32(input) {
   const out = [];
   for (const ch of s) {
     const i = A.indexOf(ch);
-    if (i < 0) throw new Error('비밀키에 사용할 수 없는 문자가 있습니다. (A-Z, 2-7만 가능)');
+    if (i < 0) throw new Error(`사용할 수 없는 문자 '${ch}' 가 있습니다. Base32 는 A~Z 와 2~7 만 쓸 수 있어서, 0·1·8·9 는 넣을 수 없습니다. (예: 0→O 아님, 1→I 아님. 서비스가 알려준 비밀키를 그대로 붙여넣으세요)`);
     val = (val << 5) | i;
     bits += 5;
     if (bits >= 8) {

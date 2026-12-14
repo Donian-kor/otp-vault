@@ -53,6 +53,14 @@ await t('Base32 잘못된 문자·빈 값 거부', () => {
   assert.throws(() => decodeBase32('JBSWY3DPEHPK3PX1'));
   assert.throws(() => decodeBase32('   '));
 });
+await t('Base32 오류 메시지가 어떤 글자를 쓸 수 없는지 알려 준다', () => {
+  // Base32 에는 0·1·8·9 가 없다. 메시지에 그 글자가 그대로 나와야 사용자가 고칠 수 있다.
+  for (const [input, bad] of [['ABCDEFGH0123', '0'], ['ABCDEFGH8901', '8'], ['JBSWY3DP1234', '1']]) {
+    const msg = (() => { try { decodeBase32(input); return ''; } catch (e) { return e.message; } })();
+    assert.ok(msg.includes(`'${bad}'`), `'${input}' 의 오류 메시지에 '${bad}' 가 있어야 한다: ${msg}`);
+    assert.ok(msg.includes('0·1·8·9'), `오류 메시지에 허용되지 않는 숫자 안내가 있어야 한다: ${msg}`);
+  }
+});
 await t('URI 파싱', () => {
   const a = parseOtpauth('otpauth://totp/GitHub:alice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA256&digits=8&period=60');
   assert.deepEqual(a, { type: 'totp', issuer: 'GitHub', label: 'alice@example.com', secret: 'JBSWY3DPEHPK3PXP', algorithm: 'SHA256', digits: 8, period: 60 });
