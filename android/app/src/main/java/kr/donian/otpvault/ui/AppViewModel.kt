@@ -20,6 +20,7 @@ import kr.donian.otpvault.data.Platform
 import kr.donian.otpvault.data.PrefsSettingsStore
 
 enum class Screen { Welcome, Unlock, Main }
+class PendingDuplicateImport(val text: String, val duplicateNames: List<String>)
 
 // 화면이 보는 상태와, 버튼을 눌렀을 때의 동작. 실제 일은 AppEngine 이 하고, 여기서는 "화면 스레드가 멈추지 않게" 다른 스레드에서 부르기만 한다.
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -37,6 +38,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var cloudCheckText by mutableStateOf("")
     var pendingBackupText by mutableStateOf<String?>(null)  // 선택한 백업 파일 내용 (비밀번호 입력을 기다리는 중)
     var showBackupPrompt by mutableStateOf(false)            // 비밀번호 변경 직후 백업 확인 모달 표시 여부
+    var pendingDuplicateImport by mutableStateOf<PendingDuplicateImport?>(null) // QR·주소의 중복 확인을 기다리는 내용
     var pendingBackupForRestore by mutableStateOf(false)    // true: 새 보관소 복원, false: 현재 보관소에 가져오기
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
@@ -139,10 +141,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         say(if (r.added > 0) "${r.added}개를 추가했습니다" + (if (r.skipped > 0) " (건너뜀 ${r.skipped}개: 이미 있거나 올바르지 않음)" else "") + (if (r.replaced > 0) " · ${r.replaced}개 덮어씀" else "")
             else if (r.replaced > 0) "${r.replaced}개를 덮어썼습니다" else "추가된 계정이 없습니다. (이미 있거나 올바르지 않은 정보입니다)")
     }
-    fun addText(text: String, onDone: () -> Unit = {}) = task { val r = work { engine.addFromText(text) }; changed(); report(r); onDone() }
+    fun addText(text: String, onDone: () -> Unit = {}) = task {
+        val duplicates = work { engine.duplicateNamesInText(text) }
+        if (duplicates.isNotEmpty()) {
+            pendingDuplicateImport = PendingDuplicateImport(text, duplicates)
+            say("같은 이름의 계정이 있습니다. 덮어쓸지 선택해 주세요.")
+        } else {
+            val r = work { engine.addFromText(text) }; changed(); report(r); onDone()
+        }
+    }
+    fun confirmDuplicateImport() {
+        val pending = pendingDuplicateImport ?: return
+        pendingDuplicateImport = null
+        task { val r = work { engine.addFromText(pending.text, replace = true) }; changed(); report(r); tab = 0 }
+    }
+    fun keepDuplicateImport() {
+        val pending = pendingDuplicateImport ?: return
+        pendingDuplicateImport = null
+        task { val r = work { engine.addFromText(pending.text) }; changed(); report(r); tab = 0 }
+    }
+    fun cancelDuplicateImport() { pendingDuplicateImport = null }
     fun addManual(fields: Map<String, Any?>, onDone: () -> Unit) = task {
-        val r = work { engine.add(listOf(fields)) }; changed()
-        if (r.added == 1) { say("추가했습니다"); onDone() } else say("같은 서비스·계정 이름이 이미 있거나 올바르지 않습니다.")
+        work { engine.addManual(fields) }; changed(); say("추가했습니다"); onDone()
     }
     fun scan() = platform.scanQr { text, err ->
         if (err != null) say(err) else if (text != null) addText(text) { tab = 0 }

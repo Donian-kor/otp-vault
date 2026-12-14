@@ -91,6 +91,22 @@ class CoreTest {
         assertEquals(5L, m.data.accounts[0].long("counter"))     // 카운터는 counterAt 큰 쪽
     }
 
+    @Test fun manualAccountIsAddedAndInvalidSecretIsNotSilentlySkipped() {
+        val s = Session(ByteArray(32), KdfParams(Crypto.KDF_ARGON2, 19, 8, 1, 1, ""), VaultData(mutableListOf(), mutableListOf()))
+        val raw = linkedMapOf<String, Any?>("issuer" to "테스트", "label" to "가상계정", "secret" to "JBSWY3DPEHPK3PXP")
+        val added = VaultOps.addManual(s, raw)
+        assertEquals("JBSWY3DPEHPK3PXP", added.str("secret"))
+        assertEquals(1, s.data.accounts.size)
+
+        var duplicate = false
+        try { VaultOps.addManual(s, raw) } catch (e: IllegalArgumentException) { duplicate = true }
+        assertTrue("같은 계정은 중복 추가하지 않아야 한다", duplicate)
+        var invalid = false
+        try { VaultOps.addManual(s, raw + ("label" to "다른 계정") + ("secret" to "invalid-secret")) }
+        catch (e: IllegalArgumentException) { invalid = e.message?.contains("비밀키") == true }
+        assertTrue("잘못된 키는 구체적인 오류를 알려야 한다", invalid)
+    }
+
     @Test fun passwordChangeRecordsTimestampAndExportDoesNotMarkBackup() {
         class MemFiles(var t: String? = null) : VaultFileStore {
             override fun read(): String? = t

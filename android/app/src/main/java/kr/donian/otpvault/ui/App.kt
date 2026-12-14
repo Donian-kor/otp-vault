@@ -56,6 +56,7 @@ fun OtpApp(vm: AppViewModel) {
         }
         if (vm.pendingBackupText != null) BackupPasswordDialog(vm)
         if (vm.showBackupPrompt) BackupPromptDialog(vm)
+        vm.pendingDuplicateImport?.let { DuplicateImportDialog(vm, it) }
     }
 }
 
@@ -111,6 +112,27 @@ fun UnlockScreen(vm: AppViewModel) {
             Text("© 2026 Donian. All rights reserved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+@Composable
+fun DuplicateImportDialog(vm: AppViewModel, pending: PendingDuplicateImport) {
+    AlertDialog(
+        onDismissRequest = { vm.cancelDuplicateImport() },
+        title = { Text("같은 계정이 이미 있습니다") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(pending.duplicateNames.joinToString("\n"), fontWeight = FontWeight.SemiBold)
+                Hint("스캔한 내용으로 기존 계정을 덮어쓸까요? 기존 계정을 유지하면 중복은 건너뛰고 새 계정만 추가합니다.")
+            }
+        },
+        confirmButton = { TextButton({ vm.confirmDuplicateImport() }) { Text("덮어쓰기") } },
+        dismissButton = {
+            Row {
+                TextButton({ vm.cancelDuplicateImport() }) { Text("취소") }
+                TextButton({ vm.keepDuplicateImport() }) { Text("기존 계정 유지") }
+            }
+        },
+    )
 }
 
 // 백업 파일을 골랐을 때 비밀번호를 받는 창

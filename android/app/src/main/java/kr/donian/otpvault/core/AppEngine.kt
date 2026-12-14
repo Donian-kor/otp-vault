@@ -85,9 +85,25 @@ class AppEngine(private val files: VaultFileStore, private val settingsStore: Se
     }
 
     @Synchronized fun add(list: List<Map<String, Any?>>, replace: Boolean = false): AddResult { val s = need(); val r = VaultOps.addAll(s, list, replace, clock()); persist(s); return r }
+    @Synchronized fun addManual(fields: Map<String, Any?>) { val s = need(); VaultOps.addManual(s, fields, clock()); persist(s) }
 
     // QR·붙여넣기 글자(여러 줄 가능): otpauth:// 또는 Google Authenticator 내보내기 주소
     @Synchronized fun addFromText(text: String, replace: Boolean = false): AddResult {
+        val parsed = parseAccountText(text)
+        val r = add(parsed.accounts, replace)
+        return AddResult(r.added, r.replaced, r.skipped + parsed.skipped)
+    }
+
+    // 가져오기 전에 중복을 확인할 때는 저장하지 않고 같은 파서만 사용한다.
+    @Synchronized fun duplicateNamesInText(text: String): List<String> {
+        val s = need()
+        val existing = s.data.accounts.map { Accounts.key(it) }.toHashSet()
+        return parseAccountText(text).accounts.filter { Accounts.key(it) in existing }.map {
+            listOf(it.str("issuer"), it.str("label")).filter(String::isNotEmpty).joinToString(" · ")
+        }.distinct()
+    }
+
+    private fun parseAccountText(text: String): ParsedAccounts {
         val items = ArrayList<Map<String, Any?>>(); var bad = 0
         for (line in text.lines().map { it.trim() }.filter { it.isNotEmpty() }) {
             try {
@@ -95,8 +111,7 @@ class AppEngine(private val files: VaultFileStore, private val settingsStore: Se
                 else items.add(OtpUri.parseOtpauth(line))
             } catch (e: IllegalArgumentException) { if (items.isEmpty() && bad == 0 && text.lines().count { it.isNotBlank() } == 1) throw e; bad++ }
         }
-        val r = add(items, replace)
-        return AddResult(r.added, r.replaced, r.skipped + bad)
+        return ParsedAccounts(items, bad)
     }
 
     @Synchronized fun toggleFavorite(id: String) { val s = need(); VaultOps.toggleFavorite(s, id, clock()); persist(s) }

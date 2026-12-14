@@ -4,9 +4,26 @@ import java.util.UUID
 
 // 열려 있는 보관소(Session)에 대한 계정 추가·수정·삭제. PC 확장프로그램 app.js 의 같은 동작을 그대로 옮겼다.
 class AddResult(val added: Int, val replaced: Int, val skipped: Int)
+class ParsedAccounts(val accounts: List<Map<String, Any?>>, val skipped: Int)
 
 object VaultOps {
     fun find(s: Session, id: String): Rec? = s.data.accounts.firstOrNull { it.str("id") == id }
+
+    // 수기 입력은 일괄 가져오기와 달리 잘못된 키를 건너뛰지 않고 원인을 그대로 알린다.
+    fun addManual(s: Session, raw: Map<String, Any?>, now: Long = System.currentTimeMillis()): Rec {
+        val a = Accounts.normalize(raw)
+        if (s.data.accounts.any { Accounts.key(it) == Accounts.key(a) }) {
+            throw IllegalArgumentException("같은 서비스·계정 이름이 이미 있습니다.")
+        }
+        val rec: Rec = LinkedHashMap(a)
+        rec["id"] = UUID.randomUUID().toString()
+        rec["favorite"] = raw["favorite"] == true
+        rec["createdAt"] = now
+        rec["updatedAt"] = now
+        if (a["type"] == "hotp") rec["counterAt"] = now
+        s.data.accounts.add(rec)
+        return rec
+    }
 
     // 목록을 한꺼번에 추가한다. 같은 서비스·계정 이름이 있으면 replace=false 이면 건너뛰고, true 이면 덮어쓴다.
     fun addAll(s: Session, list: List<Map<String, Any?>>, replace: Boolean = false, now: Long = System.currentTimeMillis()): AddResult {
