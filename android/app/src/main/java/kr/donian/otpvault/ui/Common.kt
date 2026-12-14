@@ -21,7 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -49,10 +51,27 @@ fun Hint(text: String) { Text(text, style = MaterialTheme.typography.bodySmall, 
 fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, password: Boolean = false, singleLine: Boolean = true, placeholder: String? = null, noSpaces: Boolean = false) {
     val ph: (@Composable () -> Unit)? = if (placeholder == null) null else { { Text(placeholder) } }
     var showPassword by remember { mutableStateOf(false) }
+    // String 상태만 쓰면 공백을 지우는 순간 키보드의 한글 조합(미완성 글자)도 함께 끊긴다.
+    // 조합이 끝난 뒤에는 상태와 같은 텍스트를 유지하되, 조합 중에는 입력기 완성을 먼저 끝낼 때까지
+    // 현재 TextFieldValue 를 그대로 쓴다.
+    var fieldValue by remember(value) {
+        mutableStateOf(TextFieldValue(value, TextRange(value.length)))
+    }
     OutlinedTextField(
-        value = value,
-        // 비밀번호·비밀키처럼 공백이 있으면 안 되는 칸은 공백 문자를 바로 지운다. 여러 줄 붙여넣기는 줄바꿈만 남긴다.
-        onValueChange = { v -> onChange(if (password || noSpaces) v.filter { c -> !c.isWhitespace() || (!singleLine && c == '\n') } else v) },
+        value = fieldValue,
+        onValueChange = { v ->
+            // 조합 중이면 입력기(삼성 키보드 한글 등)가 보내는 값을 그대로 써야 글자가 조립된다.
+            // 조합이 끝난 뒤에만 공백을 지우고, 커서 위치는 줄어든 글자 수만큼 함께 당긴다.
+            val strip = (password || noSpaces) && v.composition == null
+            val cleaned = if (strip) v.text.filter { c -> !c.isWhitespace() || (!singleLine && c == '\n') } else v.text
+            val out = if (strip && cleaned != v.text) {
+                val removedBefore = v.selection.start.coerceIn(0, v.text.length)
+                    .let { end -> v.text.substring(0, end).count { c -> c.isWhitespace() && (singleLine || c != '\n') } }
+                v.copy(text = cleaned, selection = TextRange((v.selection.start - removedBefore).coerceIn(0, cleaned.length)))
+            } else v
+            fieldValue = out
+            onChange(out.text)
+        },
         label = { Text(label) }, singleLine = singleLine, modifier = modifier.fillMaxWidth(),
         placeholder = ph,
         visualTransformation = if (password && !showPassword) PasswordVisualTransformation() else VisualTransformation.None,
